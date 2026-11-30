@@ -137,18 +137,28 @@ def generate_eda_plots(
     # 2b: % images with 0, 1, >=2 balls per split
     ax = axes[1]
     x = np.arange(len(splits))
-    w = 0.25
-    p0 = [100.0 * summary["by_split"][s]["images_with_0_ball"] / max(1, summary["by_split"][s]["num_images"]) for s in splits]
-    p1_b = [100.0 * summary["by_split"][s]["images_with_1_ball"] / max(1, summary["by_split"][s]["num_images"]) for s in splits]
-    p2 = [100.0 * summary["by_split"][s]["images_with_ge2_ball"] / max(1, summary["by_split"][s]["num_images"]) for s in splits]
-    ax.bar(x - w, p0, w, label="0 balls", color="#a0aec0")
-    ax.bar(x, p1_b, w, label="1 ball", color="#e53e3e")
-    ax.bar(x + w, p2, w, label=">=2 balls", color="#805ad5")
+    w = 0.27
+    n0 = [summary["by_split"][s]["images_with_0_ball"] for s in splits]
+    n1 = [summary["by_split"][s]["images_with_1_ball"] for s in splits]
+    n2 = [summary["by_split"][s]["images_with_ge2_ball"] for s in splits]
+    p0 = [100.0 * c / max(1, summary["by_split"][s]["num_images"]) for c, s in zip(n0, splits)]
+    p1_b = [100.0 * c / max(1, summary["by_split"][s]["num_images"]) for c, s in zip(n1, splits)]
+    p2 = [100.0 * c / max(1, summary["by_split"][s]["num_images"]) for c, s in zip(n2, splits)]
+    b0 = ax.bar(x - w, p0, w, label="0 balls", color="#a0aec0")
+    b1 = ax.bar(x, p1_b, w, label="1 ball", color="#e53e3e")
+    b2 = ax.bar(x + w, p2, w, label=">=2 balls", color="#805ad5")
+    for b, pct in zip(b0, p0):
+        ax.text(b.get_x() + b.get_width() / 2, pct + 1.0, f"{pct:.1f}%", ha="center", va="bottom", fontsize=8)
+    for b, pct in zip(b1, p1_b):
+        ax.text(b.get_x() + b.get_width() / 2, pct + 1.0, f"{pct:.1f}%", ha="center", va="bottom", fontsize=8)
+    for b, pct, cnt in zip(b2, p2, n2):
+        ax.text(b.get_x() + b.get_width() / 2, pct + 1.0, f"{pct:.2f}%\n(n={cnt})", ha="center", va="bottom", fontsize=7.5, color="#553c9a")
     ax.set_xticks(x)
     ax.set_xticklabels(splits)
+    ax.set_ylim(0, 104)
     ax.set_ylabel("Percentage of Images (%)")
     ax.set_title("Ball Presence per Image by Split")
-    ax.legend()
+    ax.legend(loc="upper center", ncol=3, fontsize=8.5)
 
     # 2c: Person count distribution per image
     ax = axes[2]
@@ -333,44 +343,70 @@ def generate_eda_plots(
     fig, axes = plt.subplots(1, 3, figsize=(16, 5))
     fig.suptitle("06. Ball-Person Overlap (Occlusion) & Aspect Ratio Diagnostics", fontsize=13, fontweight="bold")
 
-    # 6a: Ball-Person overlap categories
+    # 6a: Ball-Person overlap categories (mutually exclusive bins summing to 100%)
     ax = axes[0]
     occ = summary["ball_person_occlusion"]
     tot_b = max(1, occ.get("total_balls", 0))
-    touch_pct = occ.get("balls_touching_person_pct", 0.0)
-    heavy_pct = occ.get("balls_heavy_overlap_pct", 0.0)
-    inside_pct = occ.get("balls_inside_person_ge95_pct", 0.0)
-    clean_pct = max(0.0, 100.0 - touch_pct)
-    cats = ["Isolated\n(IoA = 0)", "Touching\n(IoA > 0)", "Heavy\n(IoA >= 0.5)", "Inside Person\n(IoA >= 0.95)"]
-    vals = [clean_pct, touch_pct, heavy_pct, inside_pct]
-    bars = ax.bar(cats, vals, color=["#38a169", "#ecc94b", "#dd6b20", "#c53030"])
-    ax.set_ylim(0, 105)
-    ax.set_ylabel("% of All Ball Boxes")
-    ax.set_title(f"Ball Overlap with Person Boxes (n={tot_b:,})")
-    for b, v in zip(bars, vals):
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 1.2, f"{v:.1f}%", ha="center", va="bottom", fontsize=9)
+    touch_cnt = occ.get("balls_touching_person_count", 0)
+    heavy_cnt = occ.get("balls_heavy_overlap_count", 0)
+    inside_cnt = occ.get("balls_inside_person_ge95_count", 0)
+    clean_cnt = max(0, tot_b - touch_cnt)
+    light_cnt = max(0, touch_cnt - heavy_cnt)
+    mid_heavy_cnt = max(0, heavy_cnt - inside_cnt)
 
-    # 6b: Ball aspect ratio
+    cats = [
+        "Isolated\nIoA = 0",
+        "Light\n0 < IoA < 0.5",
+        "Heavy\n0.5–0.95",
+        "Inside\nIoA >= 0.95",
+    ]
+    cnts = [clean_cnt, light_cnt, mid_heavy_cnt, inside_cnt]
+    vals = [100.0 * c / tot_b for c in cnts]
+    bars = ax.bar(cats, vals, color=["#38a169", "#ecc94b", "#dd6b20", "#c53030"])
+    ax.tick_params(axis="x", labelsize=8.5)
+    ax.set_ylim(0, 72)
+    ax.set_ylabel("% of All Ball Boxes (Sum = 100%)")
+    ax.set_title(
+        f"Ball-Person Overlap (Mutually Exclusive, n={tot_b:,})\n"
+        f"Cumulative: IoA>0 = {100.0*touch_cnt/tot_b:.1f}% | IoA>=0.5 = {100.0*heavy_cnt/tot_b:.1f}% | IoA>=0.95 = {100.0*inside_cnt/tot_b:.1f}%",
+        fontsize=9.5,
+    )
+    for b, v, c in zip(bars, vals, cnts):
+        ax.text(
+            b.get_x() + b.get_width() / 2,
+            v + 1.2,
+            f"{v:.1f}%\n({c:,})",
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+        )
+
+    # 6b: Ball aspect ratio (full range, log Y to reveal full tail without clipping)
     ax = axes[1]
     if len(ball_df):
-        ar_b = ball_df["aspect_ratio"].dropna().clip(0, 3.0)
-        ax.hist(ar_b, bins=50, color="#e53e3e", alpha=0.75)
-        ax.axvline(1.0, color="#1a202c", linestyle="--", linewidth=1.2, label="Square (1.0)")
-        ax.set_xlabel("Ball Aspect Ratio (w / h), clipped at 3.0")
-        ax.set_ylabel("Count")
-        ax.legend()
-    ax.set_title("Ball Aspect Ratio (Motion Blur / Box Shape)")
+        ar_b = ball_df["aspect_ratio"].dropna()
+        ax.hist(ar_b, bins=60, color="#e53e3e", alpha=0.75)
+        ax.set_yscale("log")
+        ax.axvline(1.0, color="#1a202c", linestyle="--", linewidth=1.2, label=f"Square (1.0), med={ar_b.median():.2f}")
+        ax.axvline(2.5, color="#742a2a", linestyle=":", linewidth=1.3, label=f"w/h=2.5 (max={ar_b.max():.2f})")
+        ax.set_xlabel("Ball Aspect Ratio (w / h) — full range (unclipped)")
+        ax.set_ylabel("Count (log scale)")
+        ax.legend(fontsize=8.5)
+    ax.set_title("Ball Aspect Ratio (Full Tail, Log Y)")
 
-    # 6c: Person aspect ratio
+    # 6c: Person aspect ratio (full range, log Y to reveal w/h >= 2.5 tail up to max)
     ax = axes[2]
     if len(person_df):
-        ar_p = person_df["aspect_ratio"].dropna().clip(0, 2.5)
-        ax.hist(ar_p, bins=50, color="#3182ce", alpha=0.75)
+        ar_p = person_df["aspect_ratio"].dropna()
+        n_ge_25 = int((ar_p >= 2.5).sum())
+        ax.hist(ar_p, bins=70, color="#3182ce", alpha=0.75)
+        ax.set_yscale("log")
         ax.axvline(float(ar_p.median()), color="#1a202c", linestyle="--", linewidth=1.2, label=f"Median ({ar_p.median():.2f})")
-        ax.set_xlabel("Person Aspect Ratio (w / h), clipped at 2.5")
-        ax.set_ylabel("Count")
-        ax.legend()
-    ax.set_title("Person Aspect Ratio (Standing vs Diving/Sliding)")
+        ax.axvline(2.5, color="#c53030", linestyle=":", linewidth=1.5, label=f"w/h>=2.5 (n={n_ge_25}, max={ar_p.max():.2f})")
+        ax.set_xlabel("Person Aspect Ratio (w / h) — full range (unclipped)")
+        ax.set_ylabel("Count (log scale)")
+        ax.legend(fontsize=8.5)
+    ax.set_title("Person Aspect Ratio (Full Tail, Log Y)")
 
     fig.tight_layout(rect=[0, 0, 1, 0.93])
     p6 = plots_dir / "06_occlusion_and_outliers.png"

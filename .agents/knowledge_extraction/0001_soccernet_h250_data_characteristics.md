@@ -51,3 +51,14 @@ Các tri thức kỹ thuật dưới đây đều được kiểm chứng bằng
 - **Description:** Khi xử lý data trên Windows local nhưng huấn luyện trên Google Colab (clone repo vào Google Drive), việc viết đường dẫn tương đối POSIX trong YAML kết hợp resolver tập trung (`modeling/src/utils/paths.py`) giúp mọi script/test chạy độc lập với `cwd` và hệ điều hành. Tách riêng `DATA_ROOT` khỏi `MODELING_ROOT` cho phép trên Colab đọc dataset từ SSD cục bộ (`/content/data`) để tránh nghẽn I/O Google Drive FUSE, trong khi vẫn lưu toàn bộ runs/checkpoints về Google Drive (`MODELING_ROOT`).
 - **Evidence:** `modeling/tests/test_paths.py` (5/5 passed) và Smoke Test chạy thành công từ cả repo root lẫn `modeling/`.
 - **Recommendation:** Mọi script mới ở Layer 6.4, 7, 8 (`prepare_data.py`, `train.py`, `evaluate.py`, `infer.py`) đều phải dùng `build_project_paths()` từ `modeling/src/utils/paths.py` thay vì tự ghép `Path` hay phụ thuộc `os.getcwd()`.
+
+---
+
+## 5. Hidden Loopholes of the Fixed `H <= 250 px` Filter in `SoccerNet_v3_H250`
+
+- **Category:** Data Engineering
+- **Description:** Mặc dù bộ lọc `max_person_height_px <= 250` thỏa mãn trên mọi ảnh có `person` (`max = 249.98 px` trên train, `249.74` trên valid, `249.15` trên test), kiểm tra trực quan xác nhận 2 nhóm ảnh **cận cảnh replay** vẫn lọt qua bộ lọc này:
+  1. **`101` ảnh `0 person` (`0.51%`):** `97/101` là replay và `96/101` có bóng cỡ `large` (tới `230×216 px` cận cảnh bóng sau lưới) lọt qua do tập box `person` rỗng.
+  2. **`622` box `person` có `w/h >= 2.5`:** các ca lớn nhất (`953×216 px` ở `valid`, `871×186 px` ở `train`) không phải lỗi nhãn mà là **cảnh replay cực cận của cầu thủ nằm sấp / thủ môn bay người ngang** — lọt qua vì lọc chỉ kiểm tra chiều cao `h <= 250` mà không kiểm tra chiều rộng `w`.
+- **Evidence:** Kiểm tra trực tiếp trên `image_tags.csv`, `box_stats.csv` và kiểm tra trực quan 6 ảnh thực tế (`Elche0-2RealMadrid_12_0`, `BayernMunich5-1Arsenal_5_1`, `Chelsea5-1NewcastleUtd_1_1`, `ManchesterUnited2-0WestBrom_11`).
+- **Recommendation:** Không vội xóa các mẫu này khỏi `valid`/`test` để giữ tương thích benchmark gốc, nhưng nên tách riêng slice `is_replay` và `has_outlier` khi đánh giá Validation để kết quả trên cảnh replay cận cảnh không làm sai lệch đánh giá trên cảnh Live long-shot thực tế.
