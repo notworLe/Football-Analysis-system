@@ -9,7 +9,8 @@ status: draft
 
 - **Trọng tâm duy nhất:** model **object detection** phát hiện `ball` và `person` (cầu thủ) tốt trên frame bóng đá truyền hình.
 - **Ngoài phạm vi (mục tương lai):** tracking, re-id, phân đội, pitch mapping, thống kê trận đấu.
-- **Dữ liệu:** coi `yolo soccernet v3 h250` là dữ liệu do bên yêu cầu cung cấp.
+- **Dữ liệu:** dùng bản gốc `SoccerNet_v3_H250` của Moutselos & Maglogiannis (2023) trên [GitHub](https://github.com/kmouts/SoccerNet_v3_H250) / [Zenodo](https://zenodo.org/records/7808511) (DOI `10.5281/zenodo.7808511`, CC BY 4.0) đặt tại `modeling/data/raw/SoccerNet_v3_H250/`.
+- **Môi trường & Cấu trúc:** toàn bộ cấu trúc ML tính từ thư mục `modeling/`; xử lý dữ liệu (Audit/EDA/Preprocessing) chạy ở local, full training chạy trên Google Colab (clone repo lên Google Drive, giữ nguyên cấu trúc `modeling/`).
 - **Khởi tạo model:** chưa chốt.
   **Không** dùng weights đã train/fine-tune sẵn trên dữ liệu bóng đá của bên thứ ba.
 - **Ràng buộc chung:** không bịa số liệu; mọi con số metric chỉ ghi sau khi chạy thật.
@@ -27,7 +28,7 @@ status: draft
 - **Các ngoại lệ:** Bóng nhỏ, nhanh, bị che; cầu thủ đứng sát nhau; nhiều góc quay và độ phân giải khác nhau. `[Kỹ sư điền]`
 - **Business objectives:** Giảm thời gian xem và tag thủ công; có dữ liệu vị trí tự động với chi phí thấp. `[Giả định]`
 - **User pain points:** Tag thủ công tốn thời gian; phần mềm và dịch vụ đắt; thiếu dữ liệu tự động; công cụ phân mảnh.
-- **Họ cung cấp được gì:** Dataset `yolo soccernet v3 h250` (frame truyền hình có nhãn bbox `ball`, `person`).
+- **Họ cung cấp được gì:** Dataset gốc `SoccerNet_v3_H250` (frame truyền hình long-shot có nhãn bbox định dạng YOLO cho `ball` và `person`).
 - **Mong muốn của họ:** Hệ thống giúp phân tích trận bóng đá.
 
 ## Nội dung kỹ thuật
@@ -68,12 +69,12 @@ status: draft
   - _Mở rộng:_ chỉ ghi mục tiêu đo lường khi bắt đầu làm từng task; chưa gắn tiêu chí chấp nhận.
 
 - **Dữ liệu:**
-  - _Nguồn:_ `yolo soccernet v3 h250` trên Ultralytics Platform (người đăng `chutso`, cập nhật 20/09/2026). Nhãn dẫn xuất từ SoccerNet-v3, bản chuyển đổi bên thứ ba.
-  - _Trường dữ liệu:_ `file`, `url`, `width`, `height`, `split`, `boxes` = `[class, x_center, y_center, w, h]` chuẩn hóa. Class `0: ball`, `1: person`.
-  - _Quy mô:_ 19,775 ảnh, 289,537 box; train 14,358 / val 2,725 / test 2,692.
+  - _Nguồn:_ Bản gốc `SoccerNet_v3_H250` v1.0 do tác giả Moutselos & Maglogiannis (2023) công bố trên [Zenodo](https://zenodo.org/records/7808511) (DOI `10.5281/zenodo.7808511`) và [GitHub](https://github.com/kmouts/SoccerNet_v3_H250), dẫn xuất từ SoccerNet-v3 bằng bộ lọc long-shot (`max_player_height <= 250 px`). Không dùng bản re-upload `Ultralytics Platform (chutso)` do lệch nhẹ số ảnh.
+  - _Định dạng dữ liệu:_ ảnh `.jpg` và nhãn YOLO `.txt` (`<class> <x_center> <y_center> <w> <h>` chuẩn hóa trong `[0, 1]`), chia theo thư mục `<split>/{images, labels}`. Class `0: ball`, `1: person`.
+  - _Quy mô:_ `19,786` ảnh (`train`: `14,368` / `valid`: `2,726` / `test`: `2,692`), `399` trận (`290` / `55` / `54`), tổng `289,690` bounding box (`15,502` `ball`, `274,188` `person`) — đã xác minh trực tiếp bằng audit/EDA.
   - _Giới hạn:_ ảnh rời, không có ID đối tượng, nên **chỉ đủ cho Task 1**.
-  - _Quyền sử dụng:_ chưa tìm hiểu, nhưng ok yên tâm
-  - _Phương án thay thế:_ tự chuyển từ SoccerNet-v3 gốc; bộ Roboflow 663 ảnh chỉ dùng để thử nhanh (val/test quá nhỏ).
+  - _Quyền sử dụng:_ Giấy phép **CC BY 4.0**, bắt buộc ghi nguồn: *Moutselos, K., & Maglogiannis, I. (2023). SoccerNet_v3_H250 (Version 1.0) [Dataset]. Zenodo.*
+  - _Phương án thay thế:_ tự chuyển từ SoccerNet-v3 gốc nếu cần tách riêng 7 class người hoặc lọc ngưỡng chiều cao động theo độ phân giải.
 - **Scope:**
   - _Bắt buộc:_ Task 1: baseline, fine-tune, error analysis trên Validation, đánh giá Test 1 lần.
   - _Mở rộng:_ Task 2 đến 5, làm khi Task 1 đã đạt.
@@ -98,10 +99,10 @@ status: draft
     | Ôm nhiều task làm Task 1 bị làm nông       | Khóa mức tối thiểu là Task 1; chỉ sang task mở rộng khi Task 1 xong |
     | Ball rất nhỏ khi train ở độ phân giải thấp | Thử tăng độ phân giải đầu vào, slicing khi inference; đo riêng ball |
     | Split rò rỉ giữa các frame cùng trận       | Audit theo trận, chia lại nếu cần                                   |
-    | Nhãn là bản chuyển đổi bên thứ ba          | Vẽ 30-50 ảnh mẫu kiểm tra; so với SoccerNet-v3 gốc                  |
-    | Giấy phép chưa rõ                          | Xác nhận trước khi dùng; ghi vào docs                               |
+    | Nhãn là bản chuyển đổi từ SoccerNet-v3     | Vẽ 40 ảnh mẫu kèm crop vùng ball để kiểm tra trực quan              |
+    | Tuân thủ giấy phép CC BY 4.0               | Ghi đầy đủ citation trong `SOURCE.md` và `REPORT.md`                |
     | `person` gộp cầu thủ, thủ môn, trọng tài   | Ghi rõ trong Scope; tách là mở rộng                                 |
-    | Link ảnh hết hạn / dataset đổi phiên bản   | Tải về `data/raw/` sớm, ghi ngày tải và số lượng                    |
+    | Mất đồng bộ đường dẫn giữa Local và Colab  | Dùng module `modeling/src/utils/paths.py` và relative POSIX path    |
     | Chưa chốt model                            | So sánh các model ứng viên trên Validation, chọn theo số liệu thật  |
     | GPU hạn chế                                | Thử trên tập con trước; ưu tiên model nhỏ khi thử nghiệm            |
 
@@ -156,7 +157,7 @@ flowchart LR
 - Chỉ giữ frame cảnh quay xa: chiều cao box của người không quá 250 px. Ảnh đổi từ png sang jpg, nhãn sang định dạng YOLO.
 - 2 class: `0 = ball`, `1 = person`. `person` gộp cả 7 loại người trong nhãn gốc (cầu thủ và thủ môn trái/phải, trọng tài chính/phụ, staff).
 - Ảnh train có 5 kích thước, phần lớn là 1280x720 và 1920x1080; val và test chỉ có hai kích thước này. Bài cho biết phân bố ở val/test tương tự train nên đánh giá không bị lệch.
-- Giữ nguyên split của SoccerNet: 14,368 / 2,726 / 2,692 ảnh. **Đây chính là họ dataset bạn được cung cấp.** Bản trên Ultralytics ít hơn 10 ảnh train và 1 ảnh val so với bài `[Kỹ sư xác nhận]`.
+- Giữ nguyên split của SoccerNet: `14,368` / `2,726` / `2,692` ảnh. **Đây chính là bộ dataset gốc đang đặt tại `modeling/data/raw/SoccerNet_v3_H250/`.**
 - Vì sao họ tự tạo thay vì dùng dataset cũ (ISSIA-CNR, Soccer Player Detection): nhãn có lỗi (box chỉ ôm một phần người, thiếu thủ môn, ball chỉ có tâm chứ không có box, một bộ không có ball) và cách chia train/test thường không rõ.
 
 **2. Có dùng pretrained không**
@@ -226,7 +227,7 @@ Với YOLO, thời gian ghi dạng "chỉ inference / tổng gồm tiền xử l
 ## Nội dung kỹ thuật
 
 - **Input:** Paper, repo và trang dataset ở trên.
-- **Output:** Mục 3 của `docs/pipelines/pipeline_overall.md`.
+- **Output:** Mục 3 của `modeling/docs/REPORT.md`.
 
 ---
 
@@ -235,23 +236,46 @@ Với YOLO, thời gian ghi dạng "chỉ inference / tổng gồm tiền xử l
 tạm thời bỏ layer này
 do tính chưa rõ ràng.
 
+---
+
+# 6. Data Engineering Layer
+
+## Sơ đồ tổng thể Layer 6
+
+```mermaid
+flowchart LR
+    A["6.1 Data Collection\nmodeling/data/raw/SoccerNet_v3_H250/\n(19,786 ảnh, bất biến)"] --> B["6.2 Data Cleaning Audit\nmodeling/src/data/audit.py\n→ data/interim/{cleaning_log.csv, problems.json, exclude_list.txt}"]
+    B --> C["6.3 Exploratory Data Analysis\nmodeling/src/data/eda.py + visualize.py\n→ experiments/eda/{summary.json, image_tags.csv, plots/, samples/}"]
+    C --> D["6.4 Data Preprocessing\n(Chốt sau EDA: exclude 10 train MD5 dups,\nconfigs/data.yaml portable Local ↔ Colab)"]
+```
+
+## Nội dung kỹ thuật tổng thể Layer 6
+
+- **Root path & Portability (Local Windows ↔ Google Colab + Google Drive):**
+  - Toàn bộ cấu trúc ML nằm gọn trong `modeling/`.
+  - Đường dẫn được quản lý tập trung qua `modeling/src/utils/paths.py` theo thứ tự ưu tiên: CLI `--root` → env `MODELING_ROOT` → tự suy ra từ `Path(__file__).resolve()` (không phụ thuộc `cwd`). Hỗ trợ tách riêng `DATA_ROOT` (`--data-root` / env `DATA_ROOT`) cho trường hợp đọc dataset từ SSD tạm `/content/data` trên Colab trong khi vẫn lưu runs/artifacts trên Google Drive.
+- **Input:** `modeling/data/raw/SoccerNet_v3_H250/`, `modeling/configs/eda.yaml`.
+- **Output:** `modeling/data/raw/SoccerNet_v3_H250/SOURCE.md`, `modeling/data/interim/{cleaning_log.csv, problems.json, exclude_list.txt}`, `modeling/experiments/eda/{summary.json, match_splits.csv, image_tags.csv, box_stats.csv, plots/*.png, samples/*.jpg}`.
+
+---
+
 ## 6.1 Data Collection
 
 ### Nội dung báo cáo
 
 - **Nguồn thu thập:**
-  - Bản gốc từ tác giả trên Zenodo: https://zenodo.org/records/7808511 (DOI 10.5281/zenodo.7808511, Version 1.0, 07/04/2023).
-  - Giấy phép CC BY 4.0, bắt buộc ghi nguồn: Moutselos, K., & Maglogiannis, I. (2023). _SoccerNet_v3_H250_ (Version 1.0) [Dataset]. Zenodo.
+  - Bản gốc từ tác giả trên Zenodo: https://zenodo.org/records/7808511 (DOI `10.5281/zenodo.7808511`, Version 1.0, 07/04/2023).
+  - Giấy phép **CC BY 4.0**, bắt buộc ghi nguồn: Moutselos, K., & Maglogiannis, I. (2023). _SoccerNet_v3_H250_ (Version 1.0) [Dataset]. Zenodo.
   - Mô tả và code của tác giả: https://github.com/kmouts/SoccerNet_v3_H250.
-  - Bản re-upload trên Ultralytics Platform (người đăng `chutso`) không dùng, vì lệch nhẹ về số ảnh so với bản gốc.
-- **Lưu ở đâu:** **folder**, không dùng database. Dữ liệu là ảnh và file nhãn tĩnh, framework đọc thẳng từ đĩa; database không có lợi gì cho 2.5 GB dữ liệu tĩnh. Đặt tại `data/raw/`, bất biến (không sửa), thêm vào `.gitignore`.
-- **Đảm bảo toàn vẹn:** tải file `YOLO.zip` (2.5 GB), kiểm md5 `cdc2401a3275615da894a1b8edfec119`, ghi ngày tải và phiên bản vào `data/raw/SOURCE.md`.
+  - Bản re-upload trên Ultralytics Platform (`chutso`) không dùng (audit mục 6.2 xác nhận đúng 10 ảnh train + 1 ảnh valid chênh lệch chính là 11 cặp ảnh trùng MD5 mà nền tảng này tự loại bỏ).
+- **Lưu ở đâu:** **folder**, không dùng database. Dữ liệu là ảnh `.jpg` và nhãn `.txt` tĩnh (~2.5 GB), framework đọc thẳng từ đĩa. Đặt tại `modeling/data/raw/SoccerNet_v3_H250/`, bất biến (chỉ đọc), đã cấu hình trong `.gitignore` (chỉ giữ `SOURCE.md` trên Git).
+- **Cấu trúc thực tế sau giải nén:** dạng `<split>/{images, labels}` với `train` (`14,368` ảnh / `14,368` nhãn + `labels.cache`), `valid` (`2,726` ảnh / `2,726` nhãn + `labels.cache`), `test` (`2,692` ảnh / `2,692` nhãn). Hai file `labels.cache` có sẵn trong gói giải nén được giữ nguyên để đảm bảo `raw/` bất biến; toàn bộ script tự đọc trực tiếp `.jpg`/`.txt`.
+- **Đảm bảo toàn vẹn:** file `YOLO.zip` (~2.5 GB, Zenodo MD5 `cdc2401a3275615da894a1b8edfec119`), đã ghi nguồn, giấy phép và số liệu kiểm đếm vào `modeling/data/raw/SoccerNet_v3_H250/SOURCE.md`.
 
 ### Nội dung kỹ thuật
 
-- **Input:** Trang Zenodo, file `YOLO.zip`.
-- **Output:** `data/raw/` (giải nén nguyên trạng), `data/raw/SOURCE.md` (nguồn, DOI, md5, ngày tải, giấy phép).
-- **Cần làm khi giải nén:** xem cấu trúc thư mục thực tế (chưa kiểm được: dạng `images/train` hay `train/images`) rồi chạy `dataset_audit.py` để script tự nhận.
+- **Input:** Gói `YOLO.zip` tải từ Zenodo `7808511`.
+- **Output:** `modeling/data/raw/SoccerNet_v3_H250/{train,valid,test}/{images,labels}/` (bất biến, ignore trên Git) và `modeling/data/raw/SoccerNet_v3_H250/SOURCE.md` (tracked trên Git).
 
 ---
 
@@ -259,26 +283,26 @@ do tính chưa rõ ràng.
 
 ### Nội dung báo cáo
 
-| Loại xử lý        | Kiểm tra                                                                    | Cách xử lý                                                                                |
-| ----------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Corrupted data    | Ảnh không mở được                                                           | Ghi log, loại ảnh và nhãn tương ứng                                                       |
-| Missing label     | Ảnh không có file `.txt`                                                    | Ghi log và đếm; không tự coi là "không có đối tượng" khi chưa xác nhận                    |
-| Incorrect labels  | Class không thuộc {0, 1}; tọa độ ngoài [0, 1]; width/height không dương     | Ghi log; sửa nếu rõ ràng, nếu không thì loại box lỗi                                      |
-| Duplicate samples | Ảnh trùng nhau (md5); ảnh trùng giữa train/val/test; trận nằm ở nhiều split | Trùng trong train: loại bản sao. Trùng khác split: báo cáo, giữ split gốc, quyết định sau |
-| Missing values    | Không áp dụng cho ảnh; chỉ kiểm file nhãn rỗng                              | Ghi nhận số lượng                                                                         |
+| Loại xử lý        | Kiểm tra                                                                    | Kết quả audit thực tế (`19,786` ảnh / `289,690` box)                                                                                                  | Cách xử lý                                                                                      |
+| ----------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Corrupted data    | Mở và verify cấu trúc giải mã toàn bộ 19,786 ảnh                            | **`0`** ảnh hỏng                                                                                                                                      | Không cần loại                                                                                  |
+| Missing / Orphan  | Đối chiếu 1-1 giữa `images/*.jpg` và `labels/*.txt`                         | **`0`** thiếu nhãn, **`0`** nhãn thừa (orphan)                                                                                                        | Không cần loại                                                                                  |
+| Incorrect labels  | Số cột `!= 5`, NaN/Inf, class `∉ {0, 1}`, tọa độ ngoài `[0, 1]`, `w/h <= 0` | **`0`** lỗi format/giá trị, **`0`** box tràn biên; **`1`** cặp box `person` trùng nhau (`IoU = 0.9514`) trên `train` (`Liverpool2-2WestHam_12`)        | Giữ nguyên `raw/`; ghi nhận cặp box trùng (ảnh hưởng không đáng kể trên 274k box)               |
+| Duplicate samples | MD5 toàn bộ ảnh (trong từng split & chéo split); parse tên file theo trận   | **`0`** ảnh trùng chéo split; **`0`** trận rò rỉ chéo split (`290 / 55 / 54` trận, `0` tên file lỗi regex). Trùng MD5 **nội bộ**: **`10`** cặp ở `train`, **`1`** cặp ở `valid`, **`0`** ở `test` | Khuyến nghị loại **`10` bản sao dư trong `train`** qua `exclude_list.txt` ở Layer 6.4; giữ nguyên `valid`/`test` để đối chiếu 1-1 với paper gốc |
+| Missing values    | Kiểm tra file nhãn `.txt` rỗng (0 box)                                      | **`0`** file nhãn rỗng (mọi ảnh đều có ít nhất 1 `ball` hoặc `person`)                                                                                | Không cần xử lý                                                                                 |
 
-Nguyên tắc:
+Ghi chú quan trọng từ audit thực tế:
 
-- **Không loại ảnh không có ball.** Đó là mẫu âm hợp lệ để model học không báo nhầm bóng.
-- **Không loại box ball nhỏ.** Đó là đặc trưng khó của bài toán.
-- **Hạn chế đổi Val/Test.** Mọi thay đổi trên hai tập này đều ghi log, vì ảnh hưởng khả năng so sánh với bài gốc.
-- Số mẫu bị loại và lý do: `[Điền sau khi chạy audit]`.
+- **Không loại ảnh không có ball** (`4,295` ảnh — `21.71%`). Đây là mẫu âm hợp lệ giúp model giảm báo nhầm bóng.
+- **Không loại box ball nhỏ.** Đó là đặc trưng khó cốt lõi của bài toán.
+- **Nguyên nhân của 11 cặp trùng MD5 nội bộ (`10` train + `1` valid):** Toàn bộ 11 cặp đều là cặp frame live `<idx>.jpg` và frame replay `<idx>_0.jpg` (hoặc `_1.jpg`) trùng hệt nhau từng byte (ví dụ `...Napoli2-0Empoli_7.jpg` và `...Napoli2-0Empoli_7_0.jpg`). Phát hiện này giải thích chính xác lý do bản re-upload `chutso` trên Ultralytics Platform ít hơn đúng 10 ảnh train và 1 ảnh valid so với bản gốc Zenodo.
+- **Số mẫu khuyến nghị loại ở Layer 6.4:** `10` bản sao trùng MD5 trong `train` (liệt kê tại `modeling/data/interim/exclude_list.txt`). Không đụng tới `valid` (`2,726`) và `test` (`2,692`) nhằm bảo toàn độ tương đương với benchmark Moutselos & Maglogiannis (2023).
 
 ### Nội dung kỹ thuật
 
-- **Input:** `data/raw/`.
-- **Output:** `data/interim/cleaning_log.csv`. Nếu không có lỗi nào cần loại thì ghi rõ "interim = raw" và không sao chép 2.5 GB; nếu có thì lưu danh sách loại trừ (`exclude_list.txt`) thay vì copy dữ liệu.
-- **Công cụ:** `dataset_audit.py` (phần `problems.json`).
+- **Input:** `modeling/data/raw/SoccerNet_v3_H250/`, `modeling/configs/eda.yaml`.
+- **Code:** `modeling/src/data/audit.py`, `modeling/scripts/run_eda.py`.
+- **Output:** `modeling/data/interim/cleaning_log.csv`, `modeling/data/interim/problems.json`, `modeling/data/interim/exclude_list.txt` (10 dòng thuộc `train`; không sao chép 2.5 GB dữ liệu thô).
 
 ---
 
@@ -286,25 +310,84 @@ Nguyên tắc:
 
 ### Nội dung báo cáo
 
-| Phân tích                                      | Câu hỏi trả lời                                                      |
-| ---------------------------------------------- | -------------------------------------------------------------------- |
-| Số ảnh theo split và theo trận/giải/mùa        | Split có thật sự theo trận không? Có lệch giải hay mùa (bias) không? |
-| Mất cân bằng class                             | Tỉ lệ ball so với person? Bao nhiêu % ảnh có ball?                   |
-| Kích thước box theo class (pixel)              | Ball nhỏ cỡ nào? Dùng để chọn độ phân giải đầu vào ở bước huấn luyện |
-| Số box mỗi ảnh                                 | Cảnh đông cỡ nào? Dùng chia nhóm "đông/thưa" khi phân tích lỗi       |
-| Vị trí box (x, y)                              | Ball và person tập trung ở vùng nào của ảnh?                         |
-| Độ phân giải ảnh                               | Mỗi split gồm những kích thước nào?                                  |
-| Outliers                                       | Box quá lớn hoặc quá nhỏ, ảnh có số box bất thường                   |
-| Vẽ 30-50 ảnh mẫu kèm box (ưu tiên ảnh có ball) | Box có khít không? Có người bị bỏ sót không?                         |
+#### 1. Tổng quan split, trận đấu, độ phân giải và giải đấu
 
-- **Phát hiện chính:** `[Điền sau khi chạy EDA]`.
-- **Nhóm tình huống để phân tích lỗi:** tag tạo ở bước này (`image_tags.csv`: có/không ball, kích thước ball, số người, độ phân giải), dùng ở Error Analysis trên Validation.
+| Split | Số ảnh | Số trận (duy nhất) | Tổng box | Box `ball` | Box `person` | Tỉ lệ `person:ball` | % ảnh có `ball` | % frame replay | Độ phân giải ảnh |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `train` | `14,368` | `290` | `210,539` | `11,189` | `199,350` | `17.82 : 1` | `77.82%` | `39.76%` | `1280x720` (`9,845`), `1920x1080` (`4,280`), `854x480` (`143`), `1366x768` (`63`), `704x576` (`37`) |
+| `valid` | `2,726` | `55` | `39,039` | `2,205` | `36,834` | `16.71 : 1` | `80.78%` | `37.67%` | `1280x720` (`1,876`), `1920x1080` (`850`) |
+| `test` | `2,692` | `54` | `40,112` | `2,108` | `38,004` | `18.03 : 1` | `78.31%` | `37.70%` | `1280x720` (`1,714`), `1920x1080` (`978`) |
+| **Tổng** | **`19,786`** | **`399`** | **`289,690`** | **`15,502`** | **`274,188`** | **`17.69 : 1`** | **`78.29%`** | **`39.19%`** | 98.77% là `720p` (`67.90%`) & `1080p` (`30.87%`) |
+
+- **Kiểm tra rò rỉ & tính cân bằng split:**
+  - `0` trận xuất hiện ở nhiều hơn 1 split (`290 + 55 + 54 = 399` trận; có 1 trận trên tập test của SoccerNet-v3 gốc không còn frame nào sau lọc `H <= 250 px`).
+  - Phân bố mật độ `person` mỗi ảnh rất đồng đều giữa 3 split (median đều là **`14`** người/ảnh, p25–p75: `11–17`, p95: `21–22`, max `41` ở `train`).
+  - **Bias giải đấu cần lưu ý:** 6 giải (`england_epl`, `europe_uefa-champions-league`, `spain_laliga`, `italy_serie-a`, `france_ligue-1`, `germany_bundesliga`) trải qua 3 mùa (`2014-2015` đến `2016-2017`). Trên `test`, `france_ligue-1` chỉ chiếm `1.71%` (`46` ảnh, so với `10.48%` ở `train` và `11.78%` ở `valid`), trong khi `spain_laliga` chiếm `28.71%` (so với `20.23%` ở `train`).
+  - Khoảng **38–40% ảnh là frame replay** (`_<k>.jpg`), bao gồm nhiều góc quay thấp/cầu môn nơi bóng lớn hơn hoặc bị nhòe chuyển động mạnh hơn.
+
+#### 2. Kích thước bounding box theo pixel gốc & theo độ phân giải
+
+| Đối tượng / Nhóm ảnh | Số box | `sqrt(area)` p05 (px) | `sqrt(area)` Median (px) | `sqrt(area)` p95 (px) | `h_px` Median (px) | `h_norm` Median (% chiều cao ảnh) | `h_norm` Max (% H) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ball` — **Tổng thể** | `15,502` | `9.33` | **`16.76`** | `39.17` | `16.67` | `2.00%` | `29.98%` |
+| `ball` — `1280x720` | `10,486` | `8.89` | `14.89` | `37.20` | `14.71` | `2.04%` | `29.98%` |
+| `ball` — `1920x1080` | `4,836` | `12.72` | `20.96` | `41.82` | `20.99` | `1.94%` | `18.52%` |
+| `ball` — `<720p` (`854x480`, `704x576`) | `125` | `7.65` | `12.72` | `40.09` | `12.85` | `2.51%` | `8.91%` |
+| `person` — **Tổng thể** | `274,188` | `31.45` | **`58.18`** | `113.21` | `84.45` | `10.49%` | `51.90%` |
+| `person` — `1280x720` | `183,834` | `29.99` | `51.63` | `94.67` | `75.32` | `10.46%` | `34.72%` |
+| `person` — `1920x1080` | `87,419` | `43.11` | `78.33` | `126.08` | `113.66` | `10.52%` | `23.14%` |
+| `person` — `<720p` | `2,040` | `23.71` | `37.84` | `106.86` | `57.43` | `11.36%` | **`51.90%`** |
+
+- Xác nhận ngưỡng lọc H250 hoàn toàn nhất quán: **`0`** box `person` vượt quá `250 px` (`max = 249.98 px`).
+- **Xác nhận nhận xét trong Section IV của paper `2311.06892v1.pdf`:** do lọc cố định `h_px <= 250 px` bất kể độ phân giải, ảnh `<720p` vẫn lọt các cảnh trung/cận cảnh (`person` cao tới `51.9%` chiều cao ảnh), ảnh `720p` cao tối đa `34.7%`, còn `1080p` chỉ tối đa `23.1%`. Tuy nhiên vì ảnh `<720p` chỉ chiếm `1.25%` tập train (`0%` ở val/test) nên không làm lệch phân bố đánh giá.
+
+#### 3. Mô phỏng suy giảm kích thước `ball` dưới Letterbox Resize (Trọng tâm cho Model Selection Layer 7.1)
+
+| `imgsz` giả lập (Letterbox giữ tỉ lệ) | `ball` `sqrt(area)` Median (px) | `ball` `sqrt(area)` p10 (px) | `% ball < 4 px` (dưới P2 stride) | **`% ball < 8 px` (dưới P3 stride)** | `% ball < 12 px` | `% ball < 16 px` | `% min_side < 8 px` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`640`** | **`7.31`** | `4.86` | `2.47%` | **`59.48%`** | `86.43%` | `93.89%` | **`66.73%`** |
+| **`960`** | **`10.96`** | `7.29` | `0.08%` | **`17.08%`** | `59.48%` | `81.13%` | `23.89%` |
+| **`1280`** | **`14.62`** | `9.71` | **`0.00%`** | **`2.47%`** | `28.34%` | `59.48%` | `4.79%` |
+
+- **Phát hiện then chốt:** Ở `imgsz = 640`, gần **60% bóng (`59.48%`, và `66.73%` xét theo cạnh nhỏ nhất)** bị thu nhỏ xuống dưới `8 px` — nhỏ hơn **1 ô lưới duy nhất của feature map `P3` (stride 8)** trên đa số detector chuẩn (P3/P4/P5). Con số này lý giải trực tiếp bước nhảy vọt Ball COCO mAP (`0.1207 → 0.2362`) và Ball Recall (`0.410 → 0.707`) khi paper gốc nâng `imgsz` từ `640` lên `1200`. Khi lên `1280`, `97.53%` bóng đạt `>= 8 px` và `0.00%` rơi dưới `4 px`.
+
+#### 4. Chồng lấn `ball`–`person` (Occlusion), Vị trí không gian & Outliers
+
+- **Chồng lấn `ball`–`person` rất cao:**
+  - **`47.32%`** (`7,335 / 15,502`) quả bóng có giao cắt với ít nhất 1 box `person` (`IoA > 0`).
+  - **`31.30%`** (`4,852`) bị chồng lấn nặng (`IoA >= 0.5`).
+  - **`15.93%`** (`2,470`) nằm gần như trọn vẹn bên trong box `person` (`IoA >= 0.95`, bóng ở chân/thân cầu thủ khi rê hoặc tranh chấp).
+- **Vị trí không gian:** Tâm `ball` tập trung ở dải giữa khung hình (`x_c` p05–p95: `0.19–0.80`; `y_c` p05–p95: `0.27–0.78`), chỉ **`0.70%`** bóng nằm trong vùng `5%` sát biên khung hình (`person` sát biên: `6.56%`).
+- **Hình dạng & Outliers:**
+  - `ball` có aspect ratio median `1.01` (p05–p95: `0.72–1.46`), `28` trường hợp kéo dài cực đoan (`<0.4` hoặc `>2.5`) do motion blur khi sút mạnh. Ghi nhận `4` ball siêu nhỏ `< 5 px`, `241` ball lớn `> 60 px` (chủ yếu frame replay cận cảnh/sau lưới), và **`11` ảnh có `2` box ball** (`8` train, `3` valid, `0` test).
+  - `person` có aspect ratio median `0.46`, `653` trường hợp cực đoan (`>2.5` hoặc `<0.12`, chủ yếu thủ môn đổ người/cầu thủ xoạc bóng nằm ngang), `76` box `h_px < 15 px`, và `101` ảnh có `0` person (`73` train / `15` valid / `13` test).
+- **Kiểm tra trực quan 40 ảnh mẫu (`modeling/experiments/eda/samples/`, lấy phân tầng từ `train`/`valid`, không nhìn vào `test`):**
+  - Box `ball` bám rất khít ngay cả ở ca siêu nhỏ (`4.5×6.4 px` ở góc phạt góc và `6.2×6.0 px` sát biển LED).
+  - Bóng siêu nhỏ sát biển quảng cáo LED trắng dễ bị nhầm với chữ/logo trắng nếu thiếu ngữ cảnh sân cỏ; bóng trong frame replay có thể bị mờ mạnh phía sau lưới khung thành.
+  - Khán giả và nhân viên an ninh sau biển quảng cáo **không** được gán nhãn `person`, còn cầu thủ/thủ môn/trọng tài và một số HLV đứng trong khu kỹ thuật **có** được gán nhãn `person` (nguồn False Positive biên cần theo dõi ở Error Analysis).
+
+#### 5. Hàm ý kỹ thuật cho Layer 6.4 (Preprocessing) & Layer 7.1 (Model Selection — chưa chốt model)
+
+- **Cho Layer 6.4 (Data Preprocessing):**
+  - Giữ nguyên split gốc theo trận (đã kiểm chứng 0 leakage); chỉ áp dụng `exclude_list.txt` loại `10` ảnh trùng MD5 trên `train`, giữ nguyên `valid` (`2,726`) và `test` (`2,692`).
+  - Với augmentation cho `train`: tránh các phép thu nhỏ mạnh (`scale_min` quá thấp), Random Erasing/CutOut lớn hoặc Mosaic giảm mạnh độ phân giải bóng mà không lọc diện tích box; đảm bảo giữ quy tắc chỉ xóa box khi quá 50% diện tích ra ngoài khung.
+- **Cho Layer 7.1 (Model Selection trên Google Colab — chưa chốt model):**
+  - **Độ phân giải & kiến trúc bắt vật nhỏ là nút thắt số 1:** dữ liệu chứng minh `imgsz=640` với head P3 (stride 8) sẽ mất tín hiệu trên ~60% quả bóng. Khi so sánh các ứng viên trên Validation ở Colab, cần đánh giá có hệ thống trục: **(i) `imgsz` cao (`960`–`1280`)**, **(ii) bổ sung head độ phân giải cao `P2` (stride 4)** hoặc **detector phù hợp vật nhỏ / transformer-based (RT-DETR, RF-DETR, họ YOLO hiện đại)**, và **(iii) cân nhắc inference slicing (SAHI) nếu cần**.
+  - **Bắt buộc Class-Aware NMS** (đối với kiến trúc dùng NMS) vì `47.32%` bóng chồng lấn với `person` (`15.93%` nằm gọn trong box `person`).
+  - **Tập trung đánh giá & Error Analysis theo slice** nhờ `modeling/experiments/eda/image_tags.csv` (tách riêng `ball_size_bin = tiny/small/medium/large`, `ball_overlaps_person`, `person_count_bin`, `is_replay`, `resolution`).
 
 ### Nội dung kỹ thuật
 
-- **Input:** `data/raw/` (hoặc `data/interim/` nếu có thay đổi).
-- **Output:** `reports/eda/` gồm `summary.json`, `image_tags.csv`, `box_stats.csv`, `problems.json`, biểu đồ; phần tóm tắt đưa vào mục EDA của `docs/pipelines/pipeline_overall.md`.
-- **Công cụ:** `dataset_audit.py`.
+- **Input:** `modeling/data/raw/SoccerNet_v3_H250/`, `modeling/configs/eda.yaml`.
+- **Code:** `modeling/src/utils/paths.py`, `modeling/src/data/{audit.py, eda.py, visualize.py}`, `modeling/scripts/run_eda.py`.
+- **Output (tracked trên Git cho Local ↔ Colab):**
+  - `modeling/experiments/eda/summary.json`
+  - `modeling/experiments/eda/match_splits.csv`
+  - `modeling/experiments/eda/image_tags.csv` (`19,786` dòng — tái sử dụng cho Slice Error Analysis trên Validation)
+  - 6 biểu đồ phân tích tại `modeling/experiments/eda/plots/` (`01_split_resolution_league.png` → `06_occlusion_and_outliers.png`)
+- **Output (local only, đã ignore trên Git):**
+  - `modeling/experiments/eda/box_stats.csv` (`289,690` dòng)
+  - `modeling/experiments/eda/samples/` (`40` ảnh mẫu có bbox + ô phóng to 4× vùng `ball` và `samples_index.csv`)
 
 ---
 
@@ -312,14 +395,14 @@ Nguyên tắc:
 
 ### Nội dung báo cáo
 
-- **Chia tập:** dùng nguyên split gốc (14,368 / 2,726 / 2,692, chia theo trận). Chỉ chia lại nếu EDA phát hiện rò rỉ giữa các split; Test giữ nguyên và chỉ chấm một lần cuối.
-- **Resize / letterbox:** do framework xử lý khi train và suy luận. Kích thước đầu vào là siêu tham số thí nghiệm ở bước huấn luyện, **chưa chốt ở đây** (bài gốc cho thấy ball nhạy với độ phân giải).
+- **Chia tập:** dùng nguyên split gốc (`14,368` / `2,726` / `2,692`, đã kiểm chứng 0 rò rỉ theo trận và 0 trùng ảnh chéo split). Trên `train`, áp dụng `modeling/data/interim/exclude_list.txt` để loại `10` bản sao trùng MD5 (còn `14,358` ảnh duy nhất); giữ nguyên `valid` (`2,726`) và `test` (`2,692`), Test chỉ chấm 1 lần cuối.
+- **Resize / letterbox:** do framework xử lý khi train và suy luận. Dựa trên EDA mục 6.3, kích thước đầu vào là siêu tham số trọng yếu cần thí nghiệm ở bước huấn luyện (`640` chỉ làm mốc baseline; ưu tiên thử `960`–`1280`), **chưa chốt ở đây**.
 - **Normalize:** do framework xử lý theo model được chọn.
-- **Augmentation:** chưa chốt; chỉ áp dụng cho train, không áp cho val/test. Lưu ý với ball nhỏ: kiểm tra các phép crop, scale, ghép ảnh không làm mất hoặc làm hỏng box ball.
-- **Class mapping:** không cần, dữ liệu đã có sẵn 2 class.
-- **File cấu hình dataset:** `configs/data.yaml` (đường dẫn train/val/test, số class 2, tên class `ball`, `person`).
+- **Augmentation:** chưa chốt; chỉ áp dụng cho train, không áp cho val/test. Từ kết quả EDA (`ball` median `16.8 px`, `47.3%` chồng lấn `person`), cần kiểm soát chặt các phép crop, scale-down, mosaic và cutout để không làm biến mất box `ball`.
+- **Class mapping:** không cần, dữ liệu đã có sẵn 2 class (`0: ball`, `1: person`).
+- **File cấu hình dataset:** `modeling/configs/data.yaml` (sẽ tạo ở bước triển khai 6.4, dùng đường dẫn relative POSIX qua `paths.py` để chạy đồng nhất trên Local và Google Colab/Drive).
 
 ### Nội dung kỹ thuật
 
-- **Input:** `data/raw/` (hoặc `data/interim/`) và kết quả EDA.
-- **Output:** `data/processed/` (cấu trúc ảnh/nhãn theo train, val, test; dùng symlink nếu không đổi gì so với raw) và `configs/data.yaml`.
+- **Input:** `modeling/data/raw/SoccerNet_v3_H250/`, `modeling/data/interim/exclude_list.txt`, `modeling/experiments/eda/summary.json`.
+- **Output (kế hoạch bước tiếp theo):** danh sách train đã lọc trùng (dạng file list `.txt` hoặc symlink tại `modeling/data/processed/`, không nhân bản 2.5 GB ảnh) và `modeling/configs/data.yaml`.
