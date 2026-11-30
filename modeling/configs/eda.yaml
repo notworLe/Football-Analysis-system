@@ -1,0 +1,103 @@
+# Configuration for Layer 6.2 (Data Cleaning Audit) & Layer 6.3 (EDA)
+# All paths are relative POSIX paths resolved against MODELING_ROOT (modeling/).
+# Paths beginning with `data/` automatically respect DATA_ROOT overrides (e.g. Colab SSD).
+
+dataset:
+  name: SoccerNet_v3_H250
+  root: data/raw/SoccerNet_v3_H250
+  splits:
+    - train
+    - valid
+    - test
+  images_subdir: images
+  labels_subdir: labels
+  image_extensions:
+    - .jpg
+    - .jpeg
+    - .png
+  classes:
+    0: ball
+    1: person
+  # Matches: <league>_<season>_<match>_<frame_idx>[_<replay_idx>]
+  # Example: england_epl_2014-2015_2015-02-21-18-00Chelsea1-1Burnley_0_0
+  filename_regex: "^(?P<league>.+?)_(?P<season>\\d{4}-\\d{4})_(?P<match>.+?)_(?P<frame>\\d+(?:_\\d+)?)$"
+
+outputs:
+  interim_dir: data/interim
+  eda_dir: experiments/eda
+  plots_subdir: plots
+  samples_subdir: samples
+
+audit:
+  verify_image_decode: true
+  compute_md5: true
+  num_workers: 8
+  coord_min: 0.0
+  coord_max: 1.0
+  boundary_eps: 1.0e-6
+  dup_box_iou_threshold: 0.95
+  h250_max_person_height_px: 250.0
+  # Only recommend auto-exclusion on train for severe faults; keep val/test untouched for benchmark parity
+  exclude_splits_for_train_dups:
+    - train
+
+eda:
+  # Simulate letterbox resizing to common detector input sizes for ball scale analysis
+  target_imgsz:
+    - 640
+    - 960
+    - 1280
+  # Compare resized ball min-side / sqrt-area against feature map strides (P2=4, P3=8, ...)
+  stride_thresholds_px:
+    - 4
+    - 8
+    - 12
+    - 16
+  # Quantiles reported for pixel/normalized geometry distributions
+  quantiles:
+    - 0.01
+    - 0.05
+    - 0.10
+    - 0.25
+    - 0.50
+    - 0.75
+    - 0.90
+    - 0.95
+    - 0.99
+  # Bin definitions for `image_tags.csv` (reused in Validation Error Analysis)
+  ball_size_bins_px:
+    tiny_max: 12.0      # sqrt(w_px * h_px) < 12 px
+    small_max: 20.0     # 12 <= s < 20 px
+    medium_max: 32.0    # 20 <= s < 32 px; >= 32 px is large
+  person_count_bins:
+    sparse_max: 10      # 0..10 persons
+    normal_max: 18      # 11..18 persons; >= 19 is crowded
+  # Outlier detection thresholds
+  outliers:
+    tiny_ball_px: 5.0
+    large_ball_px: 60.0
+    max_ball_aspect_ratio: 2.5
+    min_ball_aspect_ratio: 0.4
+    max_person_height_px: 250.0
+    min_person_height_px: 15.0
+    min_person_aspect_ratio: 0.12
+    max_person_aspect_ratio: 2.5
+  # Ball-person overlap thresholds (Intersection over Ball Area = IoA)
+  occlusion:
+    touch_ioa_threshold: 0.0
+    heavy_ioa_threshold: 0.5
+
+visualization:
+  seed: 42
+  num_samples: 40
+  # Stratified quotas across interesting inspection buckets (prioritizing ball images)
+  sample_quotas:
+    tiny_ball: 10
+    ball_overlap_person: 10
+    standard_ball: 8
+    no_ball: 6
+    crowded_scene: 4
+    outlier_case: 2
+  ball_crop_zoom: 4
+  ball_crop_context_px: 36
+  dpi: 150

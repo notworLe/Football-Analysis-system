@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Modeling: datasets, caches & large model artifacts (keep SOURCE.md tracked)
+modeling/data/raw/*
+!modeling/data/raw/SoccerNet_v3_H250/
+modeling/data/raw/SoccerNet_v3_H250/*
+!modeling/data/raw/SoccerNet_v3_H250/SOURCE.md
+modeling/data/interim/
+modeling/data/processed/
+modeling/experiments/runs/*/weights/
+modeling/experiments/eda/box_stats.csv
+modeling/experiments/eda/samples/
+modeling/models/
+*.cache
+*.pt
+*.pth
+*.onnx
+*.engine
+
