@@ -17,7 +17,7 @@ model:
 
 train:
   imgsz: 1280
-  epochs: 60
+  epochs: 80
   seed: 42
   deterministic: true
   optimizer: MuSGD
@@ -27,7 +27,7 @@ train:
   weight_decay: 0.0005
   warmup_epochs: 3.0
   cos_lr: false
-  patience: 15
+  patience: 20
   save_period: 5
   val: true
   plots: true

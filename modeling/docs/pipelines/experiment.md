@@ -11,47 +11,48 @@
 
 | Thông số | Local Laptop (đã kiểm chứng) | Google Colab (profile `colab.yaml`) |
 | :--- | :--- | :--- |
-| **OS / Python** | Windows 11 / Python `3.13.14` | Linux / Colab Runtime |
+| **OS / Python** | Windows 11 / Python `3.13.14` (8C/16T CPU) | Linux / Colab Runtime |
 | **Framework** | PyTorch `2.15.0+cu132` (CUDA `13.2`), Ultralytics `8.4.215` | PyTorch + Ultralytics 8.4.x |
 | **GPU / VRAM** | **NVIDIA GeForce RTX 4060 Laptop GPU (`8.00 GB` VRAM)** | T4 (`16 GB`) / L4 (`24 GB`) / A100 (`40 GB`) |
-| **System RAM** | `15.19 GB` tổng (~`8 GB` trống sau khi reset máy) | `12.7–51 GB` |
+| **System RAM** | `15.19 GB` tổng (~`8–11 GB` trống khi tắt IDE chạy thuần Terminal) | `12.7–51 GB` |
 | **Dataset (`data/processed/`)** | `14,358` train / `2,726` valid / `2,692` test (**NTFS hardlink**, `0` byte đĩa thừa) | **POSIX symlink** (`0` byte đĩa thừa, đọc từ SSD tạm `/content/data`) |
-| **DataLoader `workers`** | **`0` (bắt buộc mặc định chống crash)** — có thể thử `--workers 1` sau khi reset máy | `4` (Linux `fork`, copy-on-write) |
+| **DataLoader `workers`** | **`4` cho Train / `0` cho Val (`WindowsSafeDetectionTrainer`)** — tự hạ `4→2→0` theo RAM trống | `4` (Linux `fork`, copy-on-write) |
 | **Nominal Batch Size (`nbs`)** | `64` (tự cộng dồn gradient, giữ effective batch size cố định giữa mọi run) | `64` |
 
-### Phát hiện quan trọng chống crash trên Windows 16 GB RAM (`WinError 1455`)
+### Giải pháp High-Throughput Terminal Mode chống `WinError 1455` trên Windows 16 GB RAM
 
-Trong lượt smoke test đầu tiên với `workers=2` (khi RAM trống thấp), training Epoch 1 chạy ổn định ở `2.55 GB` VRAM, nhưng crash với lỗi:
-`OSError: [WinError 1455] The paging file is too small for this operation to complete` (`cublas64_13.dll`) ngay khoảnh khắc chuyển sang validation cuối Epoch 1 và làm PyTorch DataLoader treo.
+Trong lượt thử ban đầu với `workers=2` mặc định của Ultralytics (khi RAM trống thấp), training Epoch 1 chạy ổn định nhưng crash với lỗi:
+`OSError: [WinError 1455] The paging file is too small for this operation to complete` (`cublas64_13.dll`) ngay lúc chuyển sang validation cuối Epoch 1.
 
-- **Nguyên nhân gốc đã kiểm chứng trong mã nguồn `ultralytics/models/yolo/detect/train.py` (`DetectionTrainer.get_dataloader`):**
+- **Nguyên nhân gốc đã kiểm chứng trong `ultralytics/models/yolo/detect/train.py` (`DetectionTrainer.get_dataloader`):**
   ```python
   workers=self.args.workers if mode == "train" else self.args.workers * 2
   ```
-  Ultralytics nhân đôi số worker khi chạy validation, dẫn đến Windows `spawn` tạo đồng thời **`workers + 2 × workers = 3 × workers`** tiến trình Python con (mỗi tiến trình nạp toàn bộ DLL CUDA ~1.5–2 GB bộ nhớ commit). Với `workers=2`, có tới **7 tiến trình Python** cùng giữ CUDA DLL trên RAM/pagefile.
-- **Giải pháp chống crash đã tích hợp sẵn vào pipeline:**
-  1. `modeling/configs/hardware/local_rtx4060.yaml` đặt mặc định **`workers: 0`** và **`cache: false`**, loại bỏ hoàn toàn nguy cơ `WinError 1455` và treo DataLoader.
-  2. `modeling/src/training/runner.py` tích hợp **Windows Safety Guard**: nếu phát hiện hệ điều hành Windows có RAM trống `< 4.0 GB` mà người dùng truyền `workers > 0`, runner tự hạ xuống `workers = 0` và cảnh báo rõ; nếu tổng RAM `<= 16.5 GB` và `workers >= 2`, in cảnh báo khuyến nghị dùng `0` hoặc `1`.
-  3. `YOLO_CONFIG_DIR` được cô lập vào `modeling/.ultralytics/` (đã ignore Git) để tránh lỗi quyền ghi `AppData` trên Windows.
+  Ultralytics nhân đôi số worker khi chạy validation, làm Windows `spawn` tạo đồng thời **`workers + 2 × workers = 3 × workers`** tiến trình Python con cùng nạp CUDA DLL (~1.5–2 GB commit mỗi tiến trình).
+- **Giải pháp triệt để (`WindowsSafeDetectionTrainer` trong `modeling/src/training/runner.py`):**
+  1. **Train giữ full `workers: 4`** (tốc độ tăng **~3×** so với `workers=0`: E1 giảm từ `8.0 phút/epoch` xuống **`2.70 phút/epoch`**!).
+  2. **Validation & `final_eval` ép `workers = 0` trên Windows** — triệt tiêu hoàn toàn cú sốc sinh thêm `2 × workers = 8` tiến trình CUDA lúc chuyển sang validation.
+  3. **3-tier Adaptive RAM Guard:** RAM trống `>= 6.0 GB` (tắt IDE chạy thuần Terminal) dùng đủ `workers = 4`; `3.5–6.0 GB` tự hạ xuống `2`; `< 3.5 GB` tự hạ về `0` — tuyệt đối không crash `WinError 1455`.
+  4. `YOLO_CONFIG_DIR` được cô lập vào `modeling/.ultralytics/` và giải phóng `model.trainer` + `del model` sau mỗi run.
 
 ---
 
-## 2. Kết quả GPU Smoke Test Suite & Ước lượng VRAM / Thời gian trên RTX 4060 8 GB
+## 2. Kết quả GPU Smoke Test Suite & Đo VRAM / Tốc độ thực tế trên RTX 4060 8 GB (High-Throughput Mode)
 
-Chạy thực tế bằng `python modeling/scripts/smoke_train.py --runs E1 E2 E3 --epochs 2 --fraction 0.015 --test-resume` (`215` ảnh train / `2,726` ảnh valid, `amp=True`, `workers=0`, `nbs=64`, `save_period=1`).
+Chạy thực tế bằng `python modeling/scripts/smoke_train.py --runs E1 E2 E3 --epochs 2 --fraction 0.015 --test-resume` + đo VRAM `yolo26s @ 1280` (`amp=True`, `nbs=64`, `WindowsSafeDetectionTrainer`, `epochs=80`, `patience=20`).
 
-| Run Smoke | Kiến trúc | `imgsz` | Micro-`batch` | Accumulate (`nbs=64`) | Peak VRAM Reserved | Dư VRAM (trên 8 GB) | An toàn (`<= 6.8 GB`) | Train Steady (`215` ảnh) | Val Full (`2,726` ảnh) | Ước lượng Full 1 Epoch | Ước lượng 60 Epoch | Trạng thái |
-| :--- | :--- |---:|---:|---:|---:|---:|:---:|---:|---:|---:|---:|:---|
-| `smoke_e1` | `yolo26n` (2.50M params, 5.9 GFLOPs) | 640 | 16 | 4× | **2.57 GB** | **5.43 GB** | ✅ Pass | `6.5s` (`33.1 img/s`) | `46.6s` | **~8.0 phút** | **~8.0 giờ** | ✅ 0 crash, `best_ball.pt` OK |
-| `smoke_e1 --resume` | Resume thật từ `epoch0.pt` (Ep 2/2) | 640 | 16 | 4× | **2.60 GB** | **5.40 GB** | ✅ Pass | `5.4s` (`39.8 img/s`) | `38.2s` | — | — | ✅ Resume giữ nguyên optimizer & EMA |
-| `smoke_e2` | `yolo26n` | 1280 | 4 | 16× | **3.08 GB** | **4.92 GB** | ✅ Pass | `16.8s` (`12.8 img/s`) | `83.0s` | **~20.1 phút** | **~20.1 giờ** | ✅ 0 crash, `best_ball.pt` OK |
-| `smoke_e3` | `yolo26n-p2` (2.66M params, 9.5 GFLOPs) | 1280 | 4 | 16× | **5.05 GB** | **2.95 GB** | ✅ Pass | `18.9s` (`11.4 img/s`) | `78.0s` | **~22.3 phút** | **~22.3 giờ** | ✅ Transfer `360/902` (`240/240` backbone `0..10`) |
+| Run | Kiến trúc | `imgsz` | Micro-`batch` | Accumulate (`nbs=64`) | Peak VRAM Reserved | Dư VRAM (trên 8 GB) | An toàn (`<= 6.8 GB`) | Hiệu năng đo thật / Ước lượng Full 1 Epoch | Trạng thái |
+| :--- | :--- |---:|---:|---:|---:|---:|:---:|:---|:---|
+| **`E1` (`smoke_e1`)** | `yolo26n` (2.50M params, 5.9 GFLOPs) | 640 | **32** | 2× | **4.77 GB** | **3.23 GB** | ✅ Pass | `workers=4/0`: train `1.75s / 215 ảnh` (`123 img/s`) + val `30.4s` → **`~2.70 phút/epoch`** (**~3.6 giờ cho 80 epoch**, nhanh gấp 3× bản cũ!) | ✅ 0 crash, `best_ball.pt` OK |
+| **`E1 --resume`** | Resume thật từ `epoch0.pt` (Ep 2/2) | 640 | **32** | 2× | **4.79 GB** | **3.21 GB** | ✅ Pass | Tự hạ `workers 4→2` khi RAM còn `4.03 GB` | ✅ Resume giữ nguyên optimizer & EMA |
+| **`E2` (`smoke_e2`)** | `yolo26n` | 1280 | **8** | 8× | **5.79 GB** | **2.21 GB** | ✅ Pass | 0 OOM ở `batch=8` (`workers=4` khi tắt IDE ước ~`7–10 phút/epoch`; `workers=0` là `23.9 phút/ep`) | ✅ 0 crash, `best_ball.pt` OK |
+| **`E3` (`smoke_e3`)** | `yolo26n-p2` (2.66M params, 9.5 GFLOPs) | 1280 | **4** | 16× | **5.04 GB** | **2.96 GB** | ✅ Pass | Transfer `360/902` (`240/240` backbone `0..10`), `workers=4` khi tắt IDE ước ~`8–11 phút/epoch` | ✅ 0 crash, `best_ball.pt` OK |
+| **`E4` (VRAM probe)** | `yolo26s` (~10M params) | 1280 | **4** | 16× | **5.71 GB** | **2.29 GB** | ✅ Pass | Đo trực tiếp forward+backward+step `amp=True` trên RTX 4060 (`4.50 GB` alloc / `5.71 GB` reserved) | ✅ Sẵn sàng nếu cần sau E2/E3 |
 
-> **Lưu ý thực tế cho kỹ sư khi chạy Full Fine-Tuning trên Local:**
-> - **Nên chạy `E1` trước** (~8 giờ hoặc dừng sớm theo `patience=15`), hoặc dùng **`train.py --preflight`** (`fraction=0.1`, 1 epoch) sau khi reset máy để kiểm tra tốc độ thực tế khi RAM trống ~8 GB (và so sánh `workers=0` vs `--workers 1`).
-> - Với **`E2` (1280px)**, `batch=4` chỉ tốn `3.08 GB` VRAM (còn dư `4.92 GB`), rất an toàn; kỹ sư có thể giữ `batch=4` để tuyệt đối không OOM, hoặc thử `--batch 8` qua `--preflight` nếu muốn tăng tốc GPU utilization.
-> - Với **`E3` (`yolo26n-p2`, 1280px)**, `batch=4` tiêu thụ `5.05 GB` VRAM (dư `2.95 GB`) và transfer chính xác **100% backbone (`240/240` tensors lớp `0..10`) + nhánh top-down FPN (`360/902` tổng)**. Khuyến nghị chạy **`--pilot`** (`fraction=0.25`, 20 epoch) trước khi quyết định chạy full 60 epoch.
-> - **Mọi run full đều hỗ trợ ngắt giữa chừng (Ctrl+C hoặc tắt máy) và nối tiếp chính xác bằng `--resume`** từ `weights/last.pt`.
+> **Khuyến nghị vận hành thuần Terminal (tắt IDE & trình duyệt sau khi reset máy):**
+> - **Mở PowerShell trực tiếp** (không mở IDE, không mở Chrome) để có ~`9–11 GB` RAM trống → runner tự động kích hoạt trọn **`workers=4` (train) + `workers=0` (val)**!
+> - Chạy **`E1` (`640`, `batch=32`, max `80` epoch, `patience=20`)** trước (~`2.5–3.6 giờ`), đánh giá `evaluate.py --compare-run e1_yolo26n_640`, rồi chạy thẳng **`E2` (`1280`, `batch=8`, max `80` epoch, `patience=20`)** (~`7–10 phút/ep` khi tắt IDE).
+> - Mọi run đều hỗ trợ Ctrl+C / tắt máy giữa chừng và nối tiếp bằng `--resume`.
 
 ---
 

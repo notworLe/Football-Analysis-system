@@ -572,7 +572,7 @@ Ghi chú quan trọng từ audit thực tế:
 
 - **Batch size & Gradient Accumulation (`nbs=64`):** đã xác minh Ultralytics tự tính `accumulate = max(round(nbs / batch), 1)`. Vì vậy mọi run Local (`batch=16` ở 640, `batch=4` ở 1280) và Colab đều giữ chung effective batch size `64`; không dùng `batch=-1`.
 - **Transfer cho E3 (`yolo26n-p2`):** đã kiểm chứng trực tiếp `YOLO("yolo26n-p2.yaml").load("yolo26n.pt")` khớp chính xác **`360 / 902` tensors = 100% Backbone (`240/240` lớp `0..10`) + nhánh top-down FPN (`11..16`)** (các lớp `17+` dịch chỉ số do chèn P2). Runner tự in và lưu thống kê transfer vào `monitor/run_env.json`.
-- **Early stopping:** đặt `patience=15` thống nhất cho E1–E5 (tránh dừng quá sớm do val ball chỉ có `2,205` box dễ dao động theo từng epoch).
+- **Early stopping & Epochs:** đặt thống nhất `epochs=80`, `patience=20` cho E1–E5 (vừa đủ dư địa hội tụ vượt mốc epoch 56 của paper, nhất là cho `E2 1280` và `E3 P2`, tránh dừng quá sớm do val ball chỉ có `2,205` box dễ dao động theo từng epoch).
 - **Chế độ `--preflight` và `--pilot`:** hỗ trợ sẵn trên `modeling/scripts/train.py` (`--preflight` chạy 1 epoch `fraction=0.1` để đo VRAM + ước lượng thời gian tách riêng train/val; `--pilot` chạy 20 epoch `fraction=0.25` để sàng lọc E3/E4/E5 trước khi chạy full).
 
 **Chiến lược Checkpoint ưu tiên Quả Banh (đã kiểm chứng thực tế):**
@@ -595,11 +595,12 @@ Ghi chú quan trọng từ audit thực tế:
 
 > **Phân vai thực thi:** Full fine-tuning (`E1`–`E5`) do **kỹ sư khởi chạy** (trên Local Laptop RTX 4060 8 GB sau khi reset máy giải phóng ~8 GB RAM, hoặc trên Google Colab bằng cùng script với `--profile colab`). Agent chỉ chạy Unit Tests, GPU Smoke Tests ngắn và đánh giá Baseline **E0**.
 
-- **Kết quả GPU Smoke Test trên Local RTX 4060 Laptop 8 GB (`workers=0`, `amp=True`, `nbs=64`):**
-  - `E1 (yolo26n, 640, batch=16)`: **`2.57 GB`** VRAM (dư `5.43 GB`), `--resume` từ `epoch0.pt` chạy sạch ở **`2.60 GB`**, ước lượng full ~`8.0 phút/epoch` (~`8.0 giờ` cho 60 epoch).
-  - `E2 (yolo26n, 1280, batch=4)`: **`3.08 GB`** VRAM (dư `4.92 GB`), ước lượng full ~`20.1 phút/epoch`.
-  - `E3 (yolo26n-p2, 1280, batch=4)`: **`5.05 GB`** VRAM (dư `2.95 GB`), transfer `360/902` tensors (`240/240` backbone), ước lượng full ~`22.3 phút/epoch`.
-- **Phát hiện chống crash Windows (`WinError 1455`):** `DetectionTrainer.get_dataloader()` của Ultralytics dùng `workers * 2` cho validation, khiến `workers=2` sinh đồng thời `6` worker con nạp CUDA DLL trên Windows 16 GB RAM và gây lỗi pagefile/treo DataLoader. `local_rtx4060.yaml` đặt mặc định **`workers: 0`** và `runner.py` tích hợp **Windows Safety Guard** tự hạ `workers → 0` khi RAM trống `< 4 GB`.
+- **Kết quả GPU Smoke Test trên Local RTX 4060 Laptop 8 GB (High-Throughput Terminal Mode, `amp=True`, `nbs=64`, `WindowsSafeDetectionTrainer` — train `workers=4`, val `workers=0`):**
+  - `E1 (yolo26n, 640, batch=32)`: **`4.77 GB`** VRAM (dư `3.23 GB`), `--resume` từ `epoch0.pt` chạy sạch ở **`4.79 GB`**, tốc độ đo thật **`~2.70 phút/epoch`** (~`3.6 giờ` cho 80 epoch, nhanh gấp `3×` so với `workers=0`).
+  - `E2 (yolo26n, 1280, batch=8)`: **`5.79 GB`** VRAM (dư `2.21 GB`), ước lượng ~`7–10 phút/epoch` khi tắt IDE chạy thuần Terminal.
+  - `E3 (yolo26n-p2, 1280, batch=4)`: **`5.04 GB`** VRAM (dư `2.96 GB`), transfer `360/902` tensors (`240/240` backbone).
+  - `E4 (yolo26s, 1280, batch=4)`: **`5.71 GB`** VRAM (dư `2.29 GB`).
+- **Kiến trúc chống crash Windows (`WindowsSafeDetectionTrainer`):** `DetectionTrainer.get_dataloader()` gốc nhân đôi `workers * 2` cho validation, dễ gây `WinError 1455` trên Windows 16 GB RAM. `WindowsSafeDetectionTrainer` trong `modeling/src/training/runner.py` giữ đủ **`workers=4`** cho train (nhanh gấp 3×) nhưng ép **`workers=0`** cho validation & `final_eval`, kèm 3-tier Adaptive RAM Guard (tự hạ `4 → 2 → 0` nếu RAM trống `< 6 GB` / `< 3.5 GB`).
 - **Input:** `modeling/configs/train_e*.yaml` + `modeling/configs/hardware/{local_rtx4060,colab}.yaml` + `modeling/data/processed/SoccerNet_v3_H250/`.
 - **Output:** `modeling/experiments/runs/<run_name>/{monitor/, val_eval/, weights/}`.
 

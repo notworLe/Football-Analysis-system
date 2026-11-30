@@ -1,29 +1,31 @@
-# Hardware profile: Local Windows Laptop (RTX 4060 Laptop 8 GB VRAM, 15.2 GB System RAM)
-# Verified on PyTorch 2.15.0+cu132 + Ultralytics 8.4.215.
-# IMPORTANT WINDOWS SAFETY NOTE:
-#   Ultralytics DetectionTrainer.get_dataloader() spawns `workers` processes for train AND
-#   `workers * 2` processes for val simultaneously (3*workers Python processes, each committing
-#   ~1.5-2 GB CUDA DLL virtual memory on Windows `spawn`). `workers: 0` eliminates `WinError 1455`
-#   ("paging file is too small") and PyTorch DataLoader dead-worker hangs completely.
-#   After rebooting with >= 8 GB free RAM, user may optionally test `--workers 1` (max safe on 16 GB).
+# Hardware profile: Local Windows Laptop — HIGH-THROUGHPUT TERMINAL MODE
+# Target hardware: NVIDIA GeForce RTX 4060 Laptop GPU (8 GB VRAM), 8C/16T CPU, 15.2 GB RAM
+# Intended for running directly in PowerShell/Terminal (IDE/browser closed -> ~8-11 GB free RAM).
+#
+# Anti-crash architecture:
+#   - `WindowsSafeDetectionTrainer` keeps full multi-worker I/O (`workers: 4`) for training
+#     while forcing `val_workers = 0` on Windows (preventing Ultralytics' `workers * 2 = 8`
+#     validation process explosion that causes `WinError 1455` pagefile crashes).
+#   - Adaptive RAM guard automatically steps workers down (4 -> 2 -> 0) if free RAM is low.
+#   - Fixed `nbs: 64` keeps effective gradient batch size identical across all Local & Colab runs.
 
 profile_name: local_rtx4060
 device: 0
 amp: true
-workers: 0            # Guaranteed 0-crash on Windows 16 GB RAM (optional: --workers 1 after reboot)
-cache: false          # Never RAM-cache 14,358 HD frames on 15 GB RAM
+workers: 4            # High-throughput train workers (val forced to 0 on Windows; auto-clamped if RAM < 6 GB)
+cache: false          # Never RAM-cache 14,358 HD frames on 15.2 GB RAM
 nbs: 64               # Fixed effective gradient batch size across all runs (accumulate = round(nbs / batch))
-min_free_ram_gb: 4.0  # Auto-clamps Windows workers -> 0 if free RAM is below this threshold
-max_safe_vram_gb: 6.8 # Preflight warning ceiling on 8.0 GB VRAM GPU
+min_free_ram_gb: 3.5  # Below 3.5 GB free RAM -> auto-clamp workers=0; 3.5-6.0 GB -> workers<=2; >=6.0 GB -> up to 4
+max_safe_vram_gb: 6.8 # Preflight warning ceiling on 8.0 GB VRAM GPU (keeps >= 1.2 GB spike margin)
 
-# Micro-batch mapping by (model_tier, imgsz); avoids batch=-1 auto-batch variance
+# High-throughput micro-batch mapping by (model_tier, imgsz) verified on RTX 4060 8 GB
 batch_map:
   yolo26n:
+    640: 32
+    1280: 8
+  yolo26n-p2:
     640: 16
     1280: 4
-  yolo26n-p2:
-    640: 8
-    1280: 4
   yolo26s:
-    640: 8
-    1280: 2
+    640: 16
+    1280: 4

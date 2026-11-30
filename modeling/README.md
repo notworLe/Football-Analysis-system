@@ -78,21 +78,21 @@ python modeling/scripts/train.py --config configs/train_e1_yolo26n_640.yaml --pr
 python modeling/scripts/train.py --config configs/train_e2_yolo26n_1280.yaml --profile local --preflight
 ```
 
-### 4. Fine-tuning Full trên Local (tự lưu `best_ball.pt`, `best.pt`, `epoch*.pt`, `last.pt`)
+### 4. Fine-tuning Full trên Local — Chế độ Terminal hiệu năng cao (tắt IDE / trình duyệt)
+
+> **Cấu hình đã tối ưu & đo thật trên RTX 4060 8 GB + CPU 8C/16T:** `WindowsSafeDetectionTrainer` chạy full **`workers=4`** cho train và ép **`workers=0`** cho validation (tăng tốc **~3×** mà không bao giờ dính `WinError 1455`), tự hạ `4 → 2 → 0` nếu RAM trống thấp. Toàn bộ `E1`–`E5` đặt `epochs=80`, `patience=20`, `nbs=64`, tự lưu `best_ball.pt`, `best.pt`, `epoch*.pt` (mỗi 5 epoch), `last.pt`.
 
 ```bash
-# Vòng 1 — E1: yolo26n @ 640 (~2.57 GB VRAM, ~8 giờ cho 60 epoch, tự dừng sớm theo patience=15)
+# Vòng 1 — E1: yolo26n @ 640 (batch=32, 4.77 GB VRAM, ~2.7 phút/epoch -> ~2.5–3.6 giờ)
 python modeling/scripts/train.py --config configs/train_e1_yolo26n_640.yaml --profile local
 
-# Vòng 2 — E2: yolo26n @ 1280 (~3.08 GB VRAM; ưu tiên số 1 cho quả banh nhỏ)
+# Vòng 2 — E2: yolo26n @ 1280 (batch=8, 5.79 GB VRAM; ưu tiên số 1 cho quả banh nhỏ)
 python modeling/scripts/train.py --config configs/train_e2_yolo26n_1280.yaml --profile local
 
-# Vòng 3 — E3: yolo26n-p2 @ 1280 (~5.05 GB VRAM) — nên chạy --pilot trước (20 ep, 25% data)
+# Vòng 3 — E3: yolo26n-p2 @ 1280 (batch=4, 5.04 GB VRAM) — nên chạy --pilot trước
 python modeling/scripts/train.py --config configs/train_e3_yolo26n_p2_1280.yaml --profile local --pilot
 python modeling/scripts/train.py --config configs/train_e3_yolo26n_p2_1280.yaml --profile local
 ```
-
-> **Tùy chọn sau khi reset máy (RAM trống ~8 GB):** Mặc định `local_rtx4060.yaml` đặt `workers: 0` để chống tuyệt đối lỗi Windows `WinError 1455` (vì Ultralytics tự nhân đôi `workers * 2` khi chạy validation). Sau khi reset máy bạn có thể thử `--workers 1` trong `--preflight` nếu muốn đọc ảnh nhanh hơn; **tránh `--workers >= 2`** trên Windows 16 GB RAM.
 
 ### 5. Nối tiếp khi tắt máy / Ctrl+C (`--resume`)
 

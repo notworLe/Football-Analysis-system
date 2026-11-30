@@ -168,6 +168,75 @@ def _sync_monitor_artifacts(run_dir: Path, monitor_dir: Path) -> None:
                 shutil.copy2(src, monitor_dir / src.name)
 
 
+def _build_windows_safe_trainer_cls() -> Any:
+    """Return a DetectionTrainer subclass that keeps full `workers` for train
+    while forcing `workers=0` for validation & final_eval on Windows.
+
+    Why: Ultralytics' default `DetectionTrainer.get_dataloader` multiplies
+    `workers * 2` for `mode == 'val'`, spawning `3 * workers` Python/CUDA
+    processes simultaneously on Windows and triggering `WinError 1455` pagefile
+    crashes / DataLoader deadlocks. Keeping val single-process eliminates the
+    memory spike while preserving full multi-worker training throughput.
+    """
+    from ultralytics.models.yolo.detect.train import DetectionTrainer
+
+    class WindowsSafeDetectionTrainer(DetectionTrainer):
+        def get_dataloader(self, dataset_path: str, batch_size: int = 16, rank: int = 0, mode: str = "train"):
+            if sys.platform == "win32" and mode == "val":
+                orig_workers = self.args.workers
+                self.args.workers = 0
+                try:
+                    return super().get_dataloader(dataset_path, batch_size=batch_size, rank=rank, mode=mode)
+                finally:
+                    self.args.workers = orig_workers
+            return super().get_dataloader(dataset_path, batch_size=batch_size, rank=rank, mode=mode)
+
+        def final_eval(self):
+            if sys.platform == "win32" and getattr(self, "validator", None) is not None:
+                self.validator.args.workers = 0
+            return super().final_eval()
+
+    return WindowsSafeDetectionTrainer
+
+
+def compute_safe_windows_workers(
+    requested_workers: int,
+    ram_available_gb: float,
+    min_free_ram_gb: float = 3.5,
+    is_windows: bool | None = None,
+) -> tuple[int, str | None]:
+    """Adapt train DataLoader workers cleanly to available Windows RAM.
+
+    Since `WindowsSafeDetectionTrainer` caps val workers to 0 on Windows,
+    only `train` workers commit CUDA DLL memory:
+      - `ram_available_gb >= 6.0 GB` (IDE closed / rebooted): up to 4 workers (max throughput)
+      - `min_free_ram_gb <= ram < 6.0 GB`: cap at 2 workers
+      - `ram < min_free_ram_gb`: cap at 0 workers (guaranteed zero paging crash)
+    """
+    win = (sys.platform == "win32") if is_windows is None else is_windows
+    if not win or requested_workers <= 0:
+        return max(0, requested_workers), None
+
+    if ram_available_gb < min_free_ram_gb:
+        return (
+            0,
+            f"Windows low free RAM ({ram_available_gb:.2f} GB < {min_free_ram_gb:.1f} GB): "
+            f"auto-clamping train workers {requested_workers} -> 0 (val=0) to prevent WinError 1455.",
+        )
+    if ram_available_gb < 6.0 and requested_workers > 2:
+        return (
+            2,
+            f"Windows moderate free RAM ({ram_available_gb:.2f} GB < 6.0 GB): "
+            f"auto-stepping train workers {requested_workers} -> 2 (val=0). Close IDE/browser for full workers=4.",
+        )
+    if requested_workers > 4:
+        return (
+            4,
+            f"Windows 16 GB safety cap: stepping train workers {requested_workers} -> 4 (val=0).",
+        )
+    return requested_workers, None
+
+
 def run_training(
     merged_cfg: dict[str, Any],
     paths: ProjectPaths,
@@ -199,24 +268,21 @@ def run_training(
     sys_info = collect_system_health()
     sys_info["ultralytics"] = ultralytics.__version__
 
-    # Crash prevention pre-check + Windows WinError 1455 guard
+    # Crash prevention pre-check + Adaptive Windows RAM -> train workers guard
     min_ram = float(merged_cfg["hardware"]["min_free_ram_gb"])
     train_kwargs = dict(merged_cfg["train"])
     requested_workers = int(train_kwargs.get("workers", 0))
-    if sys.platform == "win32" and requested_workers > 0 and sys_info["ram_available_gb"] < min_ram:
-        print(
-            f"[SAFETY GUARD] Windows low free RAM ({sys_info['ram_available_gb']} GB < {min_ram} GB): "
-            f"auto-clamping workers {requested_workers} -> 0 to prevent WinError 1455 "
-            "(Ultralytics spawns train + 2*val CUDA workers simultaneously)."
-        )
-        train_kwargs["workers"] = 0
-        merged_cfg["train"]["workers"] = 0
-    elif sys.platform == "win32" and requested_workers >= 2 and sys_info["ram_total_gb"] <= 16.5:
-        print(
-            f"[WARNING] Windows 16 GB RAM with workers={requested_workers} spawns {requested_workers * 3} "
-            "Python processes (train + 2*val). Recommend `--workers 0` (guaranteed safe) or `--workers 1`."
-        )
+    safe_workers, guard_msg = compute_safe_windows_workers(
+        requested_workers=requested_workers,
+        ram_available_gb=float(sys_info["ram_available_gb"]),
+        min_free_ram_gb=min_ram,
+    )
+    if guard_msg:
+        print(f"[SAFETY GUARD] {guard_msg}")
+    train_kwargs["workers"] = safe_workers
+    merged_cfg["train"]["workers"] = safe_workers
 
+    val_workers_note = "val=0 (WindowsSafe)" if sys.platform == "win32" else f"val={safe_workers * 2}"
     print("================ PRE-TRAIN SYSTEM CHECK ================")
     print(f"Profile          : {merged_cfg['hardware']['profile_name']}")
     print(f"GPU              : {sys_info['gpu_name']} ({sys_info['gpu_vram_total_gb']} GB VRAM)")
@@ -225,12 +291,12 @@ def run_training(
     print(
         f"Run Config       : {run_name} | imgsz={train_kwargs['imgsz']} | "
         f"batch={train_kwargs['batch']} | nbs={train_kwargs['nbs']} | "
-        f"workers={train_kwargs['workers']} | amp={train_kwargs['amp']}"
+        f"workers={train_kwargs['workers']} ({val_workers_note}) | amp={train_kwargs['amp']}"
     )
     if sys_info["ram_available_gb"] < min_ram:
         print(
             f"[WARNING] Available RAM ({sys_info['ram_available_gb']} GB) < recommended {min_ram} GB. "
-            "Close heavy apps or reboot before full training."
+            "Close IDE/browser or reboot before full training."
         )
     print("========================================================")
 
@@ -310,16 +376,19 @@ def run_training(
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
 
+    trainer_cls = _build_windows_safe_trainer_cls() if sys.platform == "win32" else None
     t_start = time.perf_counter()
     try:
         if resume:
             model.train(
+                trainer=trainer_cls,
                 resume=True,
                 workers=train_kwargs["workers"],
                 device=train_kwargs["device"],
             )
         else:
             model.train(
+                trainer=trainer_cls,
                 data=str(runtime_data_yaml),
                 project=str(runs_root),
                 name=run_name,
@@ -335,6 +404,11 @@ def run_training(
             "will automatically increase gradient accumulation to preserve effective batch size."
         ) from oom_exc
     finally:
+        # Release trainer + DataLoader worker processes promptly before GC
+        if "model" in locals():
+            if getattr(model, "trainer", None) is not None:
+                model.trainer = None
+            del model
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
@@ -350,6 +424,7 @@ def run_training(
     avg_val_sec = sum(ball_cb.val_times) / len(ball_cb.val_times) if ball_cb.val_times else 0.0
     frac = float(train_kwargs.get("fraction", 1.0))
     est_full_epoch_sec = (avg_train_sec / frac) + avg_val_sec if frac > 0 else avg_epoch_sec
+    target_epochs = int(merged_cfg["train"].get("epochs", 80))
     vram_margin_gb = sys_info["gpu_vram_total_gb"] - ball_cb.max_peak_vram_reserved_gb
 
     run_summary = {
@@ -365,7 +440,8 @@ def run_training(
             "steady_train_sec": round(avg_train_sec, 2),
             "avg_val_sec": round(avg_val_sec, 2),
             "estimated_full_epoch_sec": round(est_full_epoch_sec, 1),
-            "estimated_60_epochs_hours": round((est_full_epoch_sec * 60.0) / 3600.0, 2),
+            "target_epochs": target_epochs,
+            "estimated_full_run_hours": round((est_full_epoch_sec * target_epochs) / 3600.0, 2),
         },
         "vram": {
             "peak_allocated_gb": round(ball_cb.max_peak_vram_alloc_gb, 3),
@@ -392,7 +468,10 @@ def run_training(
     print(f"Run dir              : {run_dir}")
     print(f"Total elapsed        : {total_elapsed:.1f}s (avg {avg_epoch_sec:.1f}s/ep)")
     if frac < 1.0:
-        print(f"Est. full 1 epoch    : ~{est_full_epoch_sec/60.0:.2f} min (~{run_summary['timing']['estimated_60_epochs_hours']:.2f} hrs for 60 epochs)")
+        print(
+            f"Est. full 1 epoch    : ~{est_full_epoch_sec/60.0:.2f} min "
+            f"(~{run_summary['timing']['estimated_full_run_hours']:.2f} hrs for {target_epochs} epochs)"
+        )
     print(
         f"Peak VRAM (reserved) : {ball_cb.max_peak_vram_reserved_gb:.2f} / {sys_info['gpu_vram_total_gb']:.2f} GB "
         f"(margin={vram_margin_gb:.2f} GB, safe={run_summary['vram']['within_safe_ceiling']})"

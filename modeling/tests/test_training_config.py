@@ -9,7 +9,7 @@ import pytest
 
 from scripts.evaluate import main as eval_main
 from src.training.callbacks import BallCheckpointCallback, BallCheckpointConfig, compute_ball_priority_score
-from src.training.runner import merge_training_configs
+from src.training.runner import compute_safe_windows_workers, merge_training_configs
 
 
 def test_merge_training_configs_local_vs_colab() -> None:
@@ -76,3 +76,14 @@ def test_ball_checkpoint_callback_prefers_ball_over_person(tmp_path: Path) -> No
 def test_evaluate_blocks_accidental_test_split() -> None:
     with pytest.raises(RuntimeError, match="No Test Set Leakage"):
         eval_main(["--config", "configs/eval_e0_baseline.yaml", "--split", "test"])
+
+
+def test_compute_safe_windows_workers_tiers() -> None:
+    # Terminal-only (>= 6 GB free RAM): full 4 train workers allowed (val capped to 0 in trainer)
+    assert compute_safe_windows_workers(4, ram_available_gb=8.5, is_windows=True)[0] == 4
+    # Moderate RAM (3.5-6.0 GB): steps down to 2
+    assert compute_safe_windows_workers(4, ram_available_gb=4.5, is_windows=True)[0] == 2
+    # Low RAM (< 3.5 GB): clamps to 0
+    assert compute_safe_windows_workers(4, ram_available_gb=2.0, is_windows=True)[0] == 0
+    # Linux/Colab untouched
+    assert compute_safe_windows_workers(8, ram_available_gb=2.0, is_windows=False)[0] == 8

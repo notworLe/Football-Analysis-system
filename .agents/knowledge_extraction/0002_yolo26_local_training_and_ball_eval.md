@@ -25,14 +25,18 @@ source_log: .agents/logs/0002_training_setup.md
 ## 2. Chống Crash Windows 16 GB RAM & 8 GB VRAM (Bài học thực chiến)
 
 - **Bẫy `WinError 1455` trên Windows do Validation DataLoader:** `DetectionTrainer.get_dataloader()` dùng `workers` cho `train` nhưng **`workers * 2`** cho `val`. Trên Windows (`multiprocessing` dùng `spawn`, không copy-on-write như Linux `fork`), đặt `workers=2` làm hệ thống spawn đồng thời **`2 + 4 = 6` tiến trình con**, mỗi tiến trình nạp lại toàn bộ DLL CUDA (~1.5–2 GB commit memory) → bùng nổ pagefile cuối Epoch 1 và làm PyTorch DataLoader treo vĩnh viễn.
-  - **Quy tắc áp dụng:** Mặc định `workers=0` trên laptop Windows 16 GB RAM (và tự động ép `workers=0` nếu RAM trống `< 4 GB`); sau khi reboot còn ~8 GB RAM trống chỉ nên thử tối đa `--workers 1`, tránh `workers >= 2`. Trên Linux/Colab giữ `workers=4`.
+  - **Giải pháp triệt để (`WindowsSafeDetectionTrainer`):** Subclass `DetectionTrainer` ghi đè `get_dataloader` (ép `workers=0` khi `mode == "val"`) và `final_eval` (`self.validator.args.workers = 0`) trên Windows, trong khi vẫn giữ **full `workers=4` cho `train`**. Kết hợp 3-tier Adaptive RAM Guard (`>= 6 GB` → 4 workers; `3.5–6 GB` → 2 workers; `< 3.5 GB` → 0 workers), giúp tăng tốc **~3×** (`E1`: `8.0 phút/ep` → **`2.70 phút/ep`**) mà không bao giờ gặp `WinError 1455`. Trên Linux/Colab giữ `workers=4`.
 - **Cô lập `YOLO_CONFIG_DIR` & `data/processed/`:**
   - Đặt `YOLO_CONFIG_DIR` vào `modeling/.ultralytics/` và cập nhật `ultralytics.settings["runs_dir"]` để tránh lỗi quyền ghi `AppData` hoặc ghi nhầm ra ngoài workspace.
   - Dùng **NTFS hardlink** (Windows) / **POSIX symlink** (Linux) tạo `data/processed/` để Ultralytics ghi `labels.cache` tại đó, giữ `data/raw/` bất biến 100% mà không tốn thêm dung lượng đĩa.
-- **Ngưỡng VRAM đo thực tế trên RTX 4060 Laptop 8 GB (`amp=True`, `nbs=64`, `workers=0`):**
-  - `yolo26n @ 640 (batch=16)`: `2.57 GB` (dư `5.43 GB`).
-  - `yolo26n @ 1280 (batch=4)`: `3.08 GB` (dư `4.92 GB`).
-  - `yolo26n-p2 @ 1280 (batch=4)`: `5.05 GB` (dư `2.95 GB`).
+- **Ngưỡng VRAM đo thực tế trên RTX 4060 Laptop 8 GB (High-Throughput Terminal Mode, `amp=True`, `nbs=64`):**
+  - `yolo26n @ 640 (batch=32)`: **`4.77 GB`** (dư `3.23 GB`, `~2.70 phút/epoch` với `workers=4/0`).
+  - `yolo26n @ 1280 (batch=8)`: **`5.77–5.79 GB`** (dư `2.21 GB`, **`3.8 it/s` = `30.4 img/s` → `~8.7 phút/epoch`**, chạm đỉnh **`100% GPU / 81.6W`** khi đủ RAM cho `workers=4`).
+  - `yolo26n-p2 @ 1280 (batch=4)`: **`5.04 GB`** (dư `2.96 GB`).
+  - `yolo26s @ 1280 (batch=4)`: **`5.71 GB`** (dư `2.29 GB`).
+- **2 bẫy hiệu năng Windows WDDM đã kiểm chứng trực tiếp (KHÔNG được bật):**
+  - **Không vượt trần `~6.8 GB` VRAM** (vì Windows DWM chiếm sẵn `~0.95 GB / 8.00 GB`): thử `E1 @ 640 batch=48` (`7.37 GB`) không báo OOM nhưng bị NVIDIA WDDM tràn sang Shared System RAM qua PCIe, chậm đi **50×** (`59.9s/it`, công suất tụt còn `24.4W`).
+  - **Không bật `channels_last=True` + `cudnn.benchmark=True` trên Windows:** thử trên cùng `E2 @ 1280 batch=8` làm thời gian 72 batch tăng từ `38.3s` lên `259s` (**chậm hơn 6.8×** và tăng thêm `+0.50 GB` VRAM) — xác nhận lý do mã nguồn Ultralytics cố tình tắt `channels_last` trên Windows (`and not WINDOWS`).
 - **Tách đo `train_time` và `val_time` khi chạy `--preflight` (`fraction < 1.0`):** Chỉ thời gian train tỉ lệ với `1 / fraction`, còn thời gian validation trên toàn bộ `2,726` ảnh là hằng số. Nếu chia tổng thời gian epoch cho `fraction` sẽ thổi phồng ETA lên 3–6×.
 
 ## 3. Checkpoint & Đánh giá ưu tiên Quả Banh
