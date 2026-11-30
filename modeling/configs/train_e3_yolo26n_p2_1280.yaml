@@ -1,0 +1,59 @@
+# E3 — Fine-tune yolo26n-p2 at imgsz=1280 (adds P2/4 head + STAL stride_val=8 for tiny balls)
+# Transfers 100% of backbone (layers 0..10) + top-down FPN (11..16) from yolo26n.pt (~360/902 tensors).
+
+run_name: e3_yolo26n_p2_1280
+experiment_id: E3
+model_tier: yolo26n-p2
+description: "Fine-tune yolo26n-p2.yaml initialized from yolo26n.pt at imgsz=1280 for tiny ball detection."
+
+data_yaml: configs/data.yaml
+image_tags_csv: experiments/eda/image_tags.csv
+
+model:
+  cfg_or_weights: yolo26n-p2.yaml
+  pretrained_weights: models/pretrained/yolo26n.pt
+
+train:
+  imgsz: 1280
+  epochs: 60
+  seed: 42
+  deterministic: true
+  optimizer: MuSGD
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.9
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  patience: 15
+  save_period: 5
+  val: true
+  plots: true
+  close_mosaic: 10
+  mosaic: 1.0
+  scale: 0.5
+  fliplr: 0.5
+  mixup: 0.0
+  copy_paste: 0.0
+  erasing: 0.0
+  agnostic_nms: false
+
+ball_checkpoint:
+  enabled: true
+  weight_ball_ap50: 0.50
+  weight_ball_ap50_95: 0.30
+  weight_ball_recall: 0.20
+  person_ap50_guard: 0.80
+  guard_start_epoch: 5
+
+eval:
+  imgsz: 1280
+  batch: 1
+  conf_infer: 0.01
+  agnostic_nms: false
+  max_det: 300
+  ball_center_radii_px: [5.0, 10.0]
+  conf_sweep_ball: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60]
+  default_conf_person: 0.25
+  error_gallery_top_k: 20
+  min_slice_n: 20

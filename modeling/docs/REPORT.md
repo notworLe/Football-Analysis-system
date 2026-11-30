@@ -481,21 +481,24 @@ Ghi chú quan trọng từ audit thực tế:
 
 ### Nội dung báo cáo
 
-- **Chia tập:** dùng nguyên split gốc (`14,368` / `2,726` / `2,692`, đã kiểm chứng 0 rò rỉ theo trận và 0 trùng ảnh chéo split). Trên `train`, áp dụng `modeling/data/interim/exclude_list.txt` để loại `10` bản sao trùng MD5 (còn `14,358` ảnh duy nhất); giữ nguyên `valid` (`2,726`) và `test` (`2,692`), Test chỉ chấm 1 lần cuối.
-- **Resize / letterbox:** do framework xử lý khi train và suy luận. Dựa trên EDA mục 6.3, kích thước đầu vào là siêu tham số trọng yếu cần thí nghiệm ở bước huấn luyện (`640` chỉ làm mốc baseline; ưu tiên thử `960`–`1280`), **chưa chốt ở đây**.
-- **Normalize:** do framework xử lý theo model được chọn.
-- **Augmentation:** chưa chốt; chỉ áp dụng cho train, không áp cho val/test. Từ kết quả EDA (`ball` median `16.8 px`, `47.3%` chồng lấn `person`), cần kiểm soát chặt các phép crop, scale-down, mosaic và cutout để không làm biến mất box `ball`.
-- **Class mapping:** không cần, dữ liệu đã có sẵn 2 class (`0: ball`, `1: person`).
-- **File cấu hình dataset:** `modeling/configs/data.yaml` (sẽ tạo ở bước triển khai 6.4, dùng đường dẫn relative POSIX qua `paths.py` để chạy đồng nhất trên Local và Google Colab/Drive).
+- **Chia tập & làm sạch trùng lặp (đã thực thi):** giữ nguyên split gốc theo trận (`0` rò rỉ trận, `0` ảnh trùng chéo split). Script `modeling/scripts/prepare_data.py` áp dụng danh sách chuẩn `modeling/configs/exclude_train_md5_dups.txt` (tracked trên Git để Local và Colab tái lập 100% giống nhau) để loại đúng `10` bản sao trùng MD5 trên `train`, tạo cây thư mục `modeling/data/processed/SoccerNet_v3_H250/` gồm **`14,358` train / `2,726` valid / `2,692` test** (`19,776` ảnh).
+- **Cơ chế zero-copy bảo vệ `data/raw/` bất biến:** sử dụng **NTFS hardlink** trên Windows (`0` byte dung lượng đĩa thừa) và **POSIX symlink** trên Linux/Colab. Vì Ultralytics ghi `labels.cache` cạnh thư mục `labels/`, việc tách `data/processed/` đảm bảo `data/raw/SoccerNet_v3_H250/` không bị thay đổi hay ghi thêm bất kỳ file nào.
+- **Resize / letterbox & Normalize:** do Ultralytics xử lý on-the-fly (`[0, 255] → [0, 1]`, chia `255.0`, **không** chuẩn hóa theo mean/std của ImageNet hay tự tính mean/std trên dataset vì checkpoint COCO của YOLO26 được train trên đầu vào `[0, 1]`). Kích thước đầu vào `imgsz` (`640` vs `1280`) là biến thí nghiệm chính ở Layer 7.1.
+- **Augmentation:** chỉ áp dụng cho `train`, tắt hoàn toàn ở `valid`/`test`. E1–E4 giữ mặc định YOLO26 (`mosaic=1.0`, `close_mosaic=10`, `scale=0.5`, `fliplr=0.5`, `erasing=0.0`); E5 thử giảm co nhỏ bóng (`scale=0.25`, `mosaic=0.5`, `close_mosaic=20`).
+- **Class mapping:** dữ liệu đã chuẩn hóa 2 class (`0: ball`, `1: person`). Riêng Baseline **E0** (COCO zero-shot) ánh xạ tường minh `32 (sports ball) → 0` và `0 (person) → 1`.
+- **File cấu hình dataset:** `modeling/configs/data.yaml` (đường dẫn relative POSIX `data/processed/SoccerNet_v3_H250`, được `write_runtime_data_yaml()` phân giải sang đường dẫn tuyệt đối theo máy hiện tại khi train/eval trên Local hoặc Colab).
 
 ### Nội dung kỹ thuật
 
-- **Input:** `modeling/data/raw/SoccerNet_v3_H250/`, `modeling/data/interim/exclude_list.txt`, `modeling/experiments/eda/summary.json`.
-- **Output (kế hoạch bước tiếp theo):** danh sách train đã lọc trùng (dạng file list `.txt` hoặc symlink tại `modeling/data/processed/`, không nhân bản 2.5 GB ảnh) và `modeling/configs/data.yaml`.
+- **Input:** `modeling/data/raw/SoccerNet_v3_H250/`, `modeling/configs/exclude_train_md5_dups.txt`.
+- **Code:** `modeling/src/data/prepare.py`, `modeling/scripts/prepare_data.py`.
+- **Output:** `modeling/data/processed/SoccerNet_v3_H250/{train,valid,test}/{images,labels}/` + `prepare_manifest.json` (local/Colab, ignored Git) và `modeling/configs/data.yaml` (tracked Git).
+
+---
 
 ## 7. Model Engineering Layer
 
-> Quy ước: số metric chỉ ghi sau khi chạy thật. Chỗ chưa kiểm chứng được đánh dấu **[cần kiểm]**.
+> Quy ước: mọi thông số kiến trúc/loss/optimizer/fitness dưới đây đã được **kiểm chứng trực tiếp trong mã nguồn `ultralytics 8.4.215`** (PyTorch `2.15.0+cu132`, CUDA `13.2`) và đo thực nghiệm trên **RTX 4060 Laptop GPU (8 GB VRAM)**. Toàn bộ số metric chỉ ghi sau khi chạy thật.
 
 ### 7.1 Model Selection
 
@@ -503,134 +506,116 @@ Ghi chú quan trọng từ audit thực tế:
 
 | Câu hỏi                     | Kết luận                                                                                                                                                                          | Căn cứ            |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| Pretrained COCO có phù hợp? | Có. COCO có sẵn `person` và `sports ball`, đúng 2 class của dữ liệu                                                                                                               | Class mapping 6.4 |
-| Có gap scale không?         | **Có, ở ball.** Ball median 16.8 px; ở imgsz 640 có 59.48% ball dưới 8 px (dưới stride P3). Person lớn hơn nhiều (cao median 10.5% chiều cao ảnh) nên gap nhỏ                     | EDA 6.3 mục 3, 4  |
-| Có gap domain không?        | Có. Dữ liệu là bóng đá truyền hình long-shot 2014–2017, thiên về pha hành động, 39.2% là replay. COCO không đặc thù như vậy                                                       | 6.1.2             |
-| Có data leakage không?      | Giữa các split thì không (0 trận rò rỉ, 0 ảnh trùng chéo split). Trong train còn frame replay cùng một pha nên mẫu độc lập ít hơn 14,358, nhưng không gây leakage sang valid/test | Audit 6.2         |
+| Pretrained COCO có phù hợp? | Có. COCO có sẵn `person` (class 0) và `sports ball` (class 32). Khi fine-tune, Ultralytics 8.4.215 (`cls_remap=True`) tự ánh xạ sẵn nhánh `person` (`1/2 cls head rows`)         | Class mapping 6.4 |
+| Có gap scale không?         | **Có, rất mạnh ở `ball`.** Ball median `16.8 px`; ở `imgsz=640` có `59.48%` ball `< 8 px` (nhỏ hơn stride P3). Person lớn hơn nhiều (cao median `10.5%` chiều cao ảnh) nên gap nhỏ | EDA 6.3 mục 3, 4  |
+| Có gap domain không?        | Có. Dữ liệu là bóng đá truyền hình long-shot 2014–2017, thiên về pha hành động, `39.2%` replay, nhiều bóng bị motion blur và dính cầu thủ (`47.3%`). COCO không đặc thù như vậy   | 6.1.2, Eval E0    |
+| Có data leakage không?      | Giữa các split thì không (`0` trận rò rỉ, `0` ảnh trùng chéo split). Trong train còn frame replay cùng một pha nên mẫu độc lập ít hơn `14,358`, nhưng không gây leakage sang valid/test | Audit 6.2         |
 
-**Baseline (E0) và lý do chọn:** `yolo26n.pt` (COCO, chưa train thêm), imgsz 640.
+**Baseline (E0) và kết quả đã đo thực tế (`valid`, `2,726` ảnh):** `yolo26n.pt` (COCO zero-shot, remap `32 → 0, 0 → 1`), `imgsz=640`, `batch=1`, FP16 (`quantize=16`), `agnostic_nms=False`:
 
-- Là mốc thấp nhất để biết fine-tune đem lại bao nhiêu. Model n nhỏ, chạy nhanh trên Colab, hợp với ràng buộc GPU hạn chế.
-- YOLO26 là họ mới nhất của Ultralytics (phát hành 01/2026), có STAL (gán nhãn ưu tiên vật nhỏ) và ProgLoss. Đó là mô tả của tác giả, chưa có số đo trên bóng đá, nên chỉ là cơ sở để thử, chưa phải bằng chứng.
-- Khi chấm E0 phải ánh xạ class COCO → dataset (`person` → 1, `sports ball` → 0) và ghi rõ cách ánh xạ.
+- **`person`:** `AP@0.5 = 0.8607`, `AP11 = 0.8373`, `AP@0.5:0.95 = 0.5644` (`P = 0.9346`, `R = 0.7769` tại `conf=0.25`).
+- **`ball`:** `AP@0.5 = 0.1843`, `AP11 = 0.2159`, `AP@0.5:0.95 = 0.0816`; Center-Distance `r=5px` đạt `Recall = 0.2308`, `Precision = 0.4825`, `F1 = 0.3123` tại `conf_ball* = 0.20`, báo nhầm trên `524` ảnh `0-ball` là `0.1927 FP/img` (`83.21%` ảnh sạch).
+- **Lát cắt tệ nhất của E0 (xác nhận trực tiếp dự báo EDA):** bóng chồng lấn nặng với người (`heavy_or_inside_person`, `N=720`) chỉ đạt `Recall = 3.19%` (`AP@0.5 = 0.0219`) so với `40.16%` ở bóng cô lập; ảnh `1920x1080` tụt còn `AP@0.5 = 0.1454` (vs `0.2044` ở `720p`); `live` tụt còn `0.1417` (vs `0.2545` ở `replay`).
+- **Tốc độ suy luận (RTX 4060 Laptop, `batch=1`, FP16):** `13.81 ms` inference / `22.66 ms` tổng (`p95 = 26.50 ms`).
+- Chi tiết đầy đủ bảng quét ngưỡng, 7 trục lát cắt và Error Gallery xem tại [`pipelines/evaluation.md`](pipelines/evaluation.md).
 
-**Backbone:** dùng backbone có sẵn của yolo26, không tự thay. Mục đích: học đặc trưng tổng quát từ COCO rồi tinh chỉnh toàn mạng. Gap scale xử lý bằng tăng imgsz và head P2, không phải đổi backbone. Việc freeze backbone chưa có căn cứ nên chưa đưa vào kế hoạch.
+**Backbone & Kiến trúc đã xác minh (`ultralytics 8.4.215`):**
 
-**Loss**
+- `yolo26n` (`26/yolo26.yaml`, `nc=2`): `2,504,580` tham số (`5.9 GFLOPs` train; fused `2,389,978` params, `5.4 GFLOPs`), **NMS-free end-to-end (`end2end=True`)**, `reg_max=1` (bỏ DFL), đầu ra 3 tầng `P3/P4/P5` (stride `8/16/32`).
+- `yolo26n-p2` (`26/yolo26-p2.yaml`): `2,662,400` tham số (`9.5 GFLOPs`), thêm nhánh `P2` (stride `4`, 4 tầng `P2/P3/P4/P5`). Không dùng freeze backbone; giải quyết gap scale bằng nâng `imgsz` (`E2`) và thêm `P2` (`E3`).
 
-|       |                                                                                                                                        |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| What  | Loss tích hợp sẵn của YOLO26: hồi quy box (không còn DFL), phân loại class, kèm ProgLoss và STAL                                       |
-| Why   | Không tự viết loss. Loss đi cùng kiến trúc và checkpoint, đổi thì pretrained kém phù hợp. STAL nhắm vào vật nhỏ, trùng vấn đề của ball |
-| Which | Thư viện `ultralytics`. Công thức chi tiết **[cần kiểm]** trong source/tài liệu trước khi viết vào báo cáo                             |
+**Loss (đã kiểm chứng mã nguồn `ultralytics 8.4.215`)**
 
-**Optimizer**
+|       |                                                                                                                                                                                                                                          |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What  | `E2EDetectLoss = one2many(topk=10) + one2one(topk=1)`, mỗi nhánh gồm `box_loss` (CIoU, `box=7.5`) + `cls_loss` (BCE, `cls=0.5`) + `l1_loss` (thay DFL do `reg_max=1`). **STAL** trong `TaskAlignedAssigner.select_candidates_in_gts`: tự mở rộng cạnh GT nhỏ hơn `stride_val = self.stride[1]` (`16 px` trên P3/P4/P5; `8 px` trên P2/P3/P4/P5) khi gán ứng viên dương |
+| Why   | Không tự viết loss. Loss đi liền kiến trúc NMS-free và trọng số pretrained. STAL nới vùng gán nhãn cho box nhỏ, khớp trực tiếp với phân phối bóng nhỏ của `SoccerNet_v3_H250`                                                           |
+| Which | Tích hợp sẵn trong `ultralytics 8.4.215` (`ultralytics/utils/loss.py`, `ultralytics/utils/tal.py`)                                                                                                                                      |
 
-|       |                                                                                                                                                                                          |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What  | `optimizer=auto` (mặc định): Ultralytics chọn MuSGD cho run dài (trên 10,000 iteration), AdamW cho run ngắn. MuSGD là SGD kết hợp cập nhật kiểu Muon                                     |
-| Why   | MuSGD là optimizer YOLO26 được train bằng; fine-tune bằng mặc định là baseline mạnh theo hướng dẫn của Ultralytics                                                                       |
-| Which | `ultralytics`. **Đặt `optimizer=MuSGD` tường minh cho mọi run chính** để không lẫn MuSGD và AdamW khi số iteration khác nhau. Smoke test ngắn sẽ tự chọn AdamW, đừng so số với run chính |
+**Optimizer (đã kiểm chứng mã nguồn `ultralytics 8.4.215`)**
 
-**Scheduler**
+|       |                                                                                                                                                                                                                   |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What  | `optimizer=auto` chọn `MuSGD(lr=0.01, momentum=0.9)` khi `iterations > 10,000`, ngược lại chọn `AdamW(lr=0.001667, momentum=0.9)`. `MuSGD` kết hợp cập nhật Muon cho ma trận 2D và SGD cho các tham số còn lại  |
+| Why   | `MuSGD` là optimizer gốc dùng huấn luyện YOLO26; fine-tune bằng `MuSGD` giữ độ ổn định và công bằng tuyệt đối giữa mọi run bất kể số iteration                                                                     |
+| Which | **Đặt tường minh `optimizer: MuSGD, lr0: 0.01, momentum: 0.9, weight_decay: 0.0005`** trong mọi file `configs/train_e*.yaml` (không phụ thuộc `auto`)                                                            |
 
-|       |                                                                                                                                                         |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What  | Mặc định của Ultralytics: warmup rồi giảm lr tuyến tính từ `lr0` xuống `lr0 × lrf`. Có tùy chọn `cos_lr`                                                |
-| Why   | Giữ mặc định, không tune, để mỗi run chỉ khác đúng yếu tố đang thử. Chỉ cân nhắc `cos_lr` sau khi có đường cong train                                   |
-| Which | `ultralytics`. **[cần kiểm]** giá trị mặc định `lr0`, `lrf`, `warmup_epochs` theo phiên bản cài: đọc `args.yaml` mà mỗi run tự lưu rồi chép vào báo cáo |
+**Scheduler & Hyperparameters mặc định (đã kiểm chứng `DEFAULT_CFG` + `args.yaml` trên `ultralytics 8.4.215`)**
 
-- **Input:** `data/processed/` (train đã loại 10 bản sao), `configs/data.yaml`, ràng buộc ở Layer 2.
-- **Output:** `configs/train_<run_name>.yaml`.
-- **Description:** Baseline là yolo26n COCO ở 640. Cấu hình ban đầu giữ mặc định Ultralytics; chỉ đổi từng yếu tố theo quy trình 7.1.2.
+|       |                                                                                                                                                                                                                   |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What  | Warmup `warmup_epochs=3.0` (`warmup_momentum=0.8`, `warmup_bias_lr=0.1`), sau đó giảm tuyến tính từ `lr0=0.01` xuống `lr0 × lrf` (`lrf=0.01`, tức `1e-4`), `cos_lr=False`. `erasing=0.4` mặc định chỉ chạy ở tác vụ classification, vẫn đặt tường minh `erasing=0.0` cho rõ ràng |
+| Why   | Giữ ổn định scheduler mặc định trong E1–E5 để mỗi thí nghiệm chỉ khác đúng 1 yếu tố; chỉ cân nhắc `cos_lr=True` sau khi đọc đường cong hội tụ thực tế                                                            |
+| Which | Khóa cứng trong `modeling/configs/train_e1_*.yaml` → `train_e5_*.yaml` và lưu snapshot đầy đủ tại `experiments/runs/<run_name>/monitor/resolved_config.yaml`                                                     |
+
+- **Input:** `modeling/data/processed/SoccerNet_v3_H250/`, `modeling/configs/data.yaml`, `modeling/configs/hardware/{local_rtx4060,colab}.yaml`.
+- **Output:** `modeling/configs/{eval_e0_baseline,train_e1..e5}.yaml`, `modeling/src/training/{runner,callbacks}.py`, `modeling/src/evaluation/{metrics,error_analysis}.py`.
 
 ---
 
 ### 7.1.2 Experiments Management
 
-**Nguyên tắc:** chạy lặp có điều kiện, không chạy full cả loạt. Mỗi vòng: chạy → đánh giá trên Validation → error analysis → chọn run tiếp theo theo loại lỗi. Mỗi run chỉ đổi **một** yếu tố; cùng seed, cùng split, cùng cách đánh giá.
+**Nguyên tắc:** chạy lặp có điều kiện, không chạy full cả loạt. Mỗi vòng: chạy → chấm trên Validation (`evaluate.py --compare-run`) → phân tích lát cắt lỗi (`slice_metrics.csv` + `error_gallery/`) → chọn run tiếp theo theo đúng loại lỗi. Mỗi run chỉ đổi **một** yếu tố; cố định `seed=42`, `nbs=64`, `optimizer=MuSGD`, cùng split và cùng mã đánh giá.
 
-**Danh sách cấu hình ứng viên** (thứ tự chạy do kết quả quyết định, không cố định):
+**Danh sách cấu hình ứng viên** (chi tiết cấu hình & trạng thái xem [`pipelines/experiment.md`](pipelines/experiment.md)):
 
-| Run | Model                                | imgsz | Yếu tố đổi         | Câu hỏi trả lời                   |
-| --- | ------------------------------------ | ----- | ------------------ | --------------------------------- |
-| E0  | yolo26n.pt, không train              | 640   | (baseline)         | COCO sẵn làm được bao nhiêu?      |
-| E1  | yolo26n fine-tune                    | 640   | train trên dataset | Fine-tune giúp bao nhiêu?         |
-| E2  | yolo26n fine-tune                    | 1280  | imgsz              | imgsz có cứu ball không?          |
-| E3  | yolo26n-p2 fine-tune                 | 1280  | head P2            | P2 thêm được gì so với E2?        |
-| E4  | yolo26s fine-tune                    | 1280  | model lớn hơn      | Model lớn hơn có giúp ball?       |
-| E5  | run tốt nhất, chỉnh `scale`/`mosaic` | 1280  | augmentation       | Augmentation có làm mất ball nhỏ? |
+| Run | Config | Model | `imgsz` | Yếu tố đổi | Câu hỏi trả lời |
+| :--- | :--- | :--- |---:| :--- | :--- |
+| **E0** | `eval_e0_baseline.yaml` | `yolo26n.pt` (COCO, remap) | 640 | Baseline zero-shot (**Đã hoàn thành**) | COCO sẵn làm được bao nhiêu? (`Ball AP@0.5 = 0.1843`) |
+| **E1** | `train_e1_yolo26n_640.yaml` | `yolo26n` fine-tune | 640 | Fine-tune trên `SoccerNet_v3_H250` | Domain fine-tune giúp bao nhiêu? |
+| **E2** | `train_e2_yolo26n_1280.yaml` | `yolo26n` fine-tune | 1280 | Độ phân giải `640 → 1280` | Tăng `imgsz` cứu được bao nhiêu ball nhỏ/1080p? |
+| **E3** | `train_e3_yolo26n_p2_1280.yaml` | `yolo26n-p2` fine-tune | 1280 | Thêm head `P2` (stride 4) | Head P2 cộng thêm gì so với E2 ở lát cắt `tiny`/`small`? |
+| **E4** | `train_e4_yolo26s_1280.yaml` | `yolo26s` fine-tune | 1280 | Model lớn hơn (`n → s`) | Dung lượng model có cải thiện ball dính người / motion blur? |
+| **E5** | `train_e5_aug_1280.yaml` | Best model + `scale=0.25, mosaic=0.5, close_mosaic=20` | 1280 | Giảm co nhỏ bóng khi augment | Augmentation nhẹ hơn có giảm sót bóng nhỏ & dính người? |
 
-**Quy trình lặp:**
+**Quy trình lặp & Bảo đảm công bằng (đã kiểm chứng thực tế):**
 
-| Bước | Việc                                                      | Ghi chú                                                   |
-| ---- | --------------------------------------------------------- | --------------------------------------------------------- |
-| 0    | Smoke test (agent chạy): vài chục ảnh, 1–2 epoch          | Chắc pipeline, `data.yaml`, đường dẫn, đánh giá không lỗi |
-| 1    | E0 chỉ đánh giá; E1 train full ở 640                      | E0 chốt ngưỡng mục tiêu (Layer 2)                         |
-| 2    | E2 train full, đánh giá và error analysis trên Validation | Slice theo `image_tags.csv`                               |
-| 3    | Chọn run tiếp theo theo loại lỗi (bảng dưới)              | Ghi vào `experiment.md`                                   |
-| 4    | Lặp bước 3 đến khi đạt mục tiêu hoặc hết GPU              |                                                           |
-| 5    | Chốt model, chấm Test **1 lần**                           | Không tune lại sau khi xem Test                           |
+- **Batch size & Gradient Accumulation (`nbs=64`):** đã xác minh Ultralytics tự tính `accumulate = max(round(nbs / batch), 1)`. Vì vậy mọi run Local (`batch=16` ở 640, `batch=4` ở 1280) và Colab đều giữ chung effective batch size `64`; không dùng `batch=-1`.
+- **Transfer cho E3 (`yolo26n-p2`):** đã kiểm chứng trực tiếp `YOLO("yolo26n-p2.yaml").load("yolo26n.pt")` khớp chính xác **`360 / 902` tensors = 100% Backbone (`240/240` lớp `0..10`) + nhánh top-down FPN (`11..16`)** (các lớp `17+` dịch chỉ số do chèn P2). Runner tự in và lưu thống kê transfer vào `monitor/run_env.json`.
+- **Early stopping:** đặt `patience=15` thống nhất cho E1–E5 (tránh dừng quá sớm do val ball chỉ có `2,205` box dễ dao động theo từng epoch).
+- **Chế độ `--preflight` và `--pilot`:** hỗ trợ sẵn trên `modeling/scripts/train.py` (`--preflight` chạy 1 epoch `fraction=0.1` để đo VRAM + ước lượng thời gian tách riêng train/val; `--pilot` chạy 20 epoch `fraction=0.25` để sàng lọc E3/E4/E5 trước khi chạy full).
 
-**Chọn run tiếp theo theo lỗi:**
+**Chiến lược Checkpoint ưu tiên Quả Banh (đã kiểm chứng thực tế):**
 
-| Lỗi thấy trên Validation                   | Hướng thử                                                           |
-| ------------------------------------------ | ------------------------------------------------------------------- |
-| Ball nhỏ vẫn bị bỏ sót                     | E3 (P2) hoặc E4 (model lớn hơn)                                     |
-| Ball dính người kém                        | Tăng imgsz ít giúp; xem E5 (augmentation) hoặc tiling khi inference |
-| Báo nhầm ball nhiều trên ảnh không có ball | Chỉnh ngưỡng conf trên Validation, xem lại mẫu âm                   |
-| Replay kém hơn live rõ rệt                 | Báo cáo riêng, thử train chỉ live                                   |
-| Ball ở rìa khung kém                       | Đủ mẫu mới kết luận (rìa chỉ 0.70% ball)                            |
+- **Kiểm chứng mã nguồn `Metric.fitness()` (`ultralytics 8.4.215`):** `w = [0.0, 0.0, 0.0, 1.0]` — chỉ dùng **100% `mAP@0.5:0.95`** trung bình đều hai class `[ball, person]` (trọng số `0` cho `AP@0.5`, `Precision`, `Recall`). Ngay trong smoke test `E1`, ở Epoch 2 `person AP@0.5:0.95` tăng đã kéo `best.pt` mặc định ghi đè lên Epoch 2 dù `ball AP` giảm.
+- **Giải pháp 3 lớp đã triển khai và kiểm chứng:**
+  1. **Callback `BallCheckpointCallback` (`modeling/src/training/callbacks.py`):** gắn tại `on_fit_epoch_end` (chạy ngay sau `save_model()`), lưu **`weights/best_ball.pt`** theo điểm ưu tiên bóng `0.50*ball_AP50 + 0.30*ball_AP50_95 + 0.20*ball_Recall` kèm ngưỡng bảo vệ `person_AP50 >= 0.80` từ epoch 5, đồng thời ghi log từng epoch ra `monitor/ball_metrics.csv` và tự `strip_optimizer` khi kết thúc run.
+  2. **Lưu định kỳ `save_period=5`:** giữ thêm `epoch5.pt, epoch10.pt, ...`, `best.pt`, và `last.pt` (hỗ trợ `--resume`).
+  3. **Xếp hạng đa ứng viên (`evaluate.py --compare-run <run_name>`):** chấm tất cả checkpoint của run trên cùng Validation theo thứ tự ưu tiên: `(1) Ball Center Recall r=5px & Ball AP@0.5 (kèm 0-ball FP/img) → (2) Ball AP@0.5:0.95 → (3) Person AP@0.5 không tụt`. Tuyệt đối không dùng Test để chọn checkpoint hay ngưỡng `conf_ball*`.
 
-**Pilot để tiết kiệm GPU:** với cấu hình chưa chắc có ích (P2, model s, augmentation), chạy bản ngắn trước (`fraction` khoảng 0.2–0.3, ít epoch). Bản ngắn chỉ để loại cấu hình tệ, **không** dùng so số tuyệt đối với run full. Cấu hình có tín hiệu tốt mới chạy full.
+**Đánh giá trên Validation (`modeling/scripts/evaluate.py`):**
 
-**Ghi chú để so sánh công bằng:**
-
-- **Batch size:** imgsz 1280 tốn VRAM nên batch phải giảm. Cố định cùng batch cho E1–E5 (hoặc cùng batch danh nghĩa qua `nbs` **[cần kiểm]**); tránh `batch=-1` vì mỗi run ra một batch khác.
-- **E3:** khởi tạo bằng `YOLO("yolo26n-p2.yaml").load("yolo26n.pt")` vì không có weights P2 chính chủ **[cần kiểm cú pháp theo phiên bản]**. Đọc log `Transferred X/Y items`; nếu X thấp thì run không đại diện cho P2.
-- **Early stopping:** đặt cùng `patience` cho mọi run (ý kiến: 10–20) và ghi lại.
-- **Overfit gián tiếp trên Validation:** lặp nhiều vòng chỉnh theo valid sẽ làm valid kém tin cậy dần; vì vậy Test chỉ chấm 1 lần cuối.
-
-**Đánh giá trên Validation (mọi run):**
-
-- AP, Precision, Recall của ball và person riêng; mAP@0.5 và mAP@0.5:0.95.
-- Recall ball theo khoảng cách tâm (ghi rõ bán kính r; chọn ngưỡng conf trên Validation).
-- Số ball báo nhầm mỗi ảnh trên nhóm 21.7% ảnh không có ball.
-- Slice theo `image_tags.csv`: kích thước ball, ball cô lập vs dính người, live vs replay, giữa vs rìa, 720p vs 1080p; ghi N mỗi nhóm, nhóm quá ít mẫu thì không kết luận.
-- Không bật `agnostic_nms=True` (47.3% ball chồng lấn person).
-
-**Cấu trúc mỗi run:**
-
-```text
-experiments/runs/<run_name>/
-├── monitor/      # results.csv, loss, metric, biểu đồ quan sát quá trình train
-├── val_eval/     # evaluate best weight trên valid (theo class, theo slice)
-└── weights/      # best.pt, last.pt (hỗ trợ resume)
-```
-
-**Nhật ký mỗi vòng** (ghi vào `docs/pipelines/experiment.md`): run nào, đổi gì, lỗi thấy được, lý do chọn run tiếp theo, số liệu (chỉ sau khi chạy thật).
+- Báo cáo riêng từng class (`AP@0.5`, `AP11`, `AP@0.5:0.95`, `P`, `R`, `F1`), tách riêng ngưỡng `conf_ball*` (quét trên Validation) và `conf_person=0.25`, Center-Distance `r=5px` & `r=10px`, tỉ lệ báo nhầm trên `524` ảnh `0-ball` (`fp_per_zero_ball_img`), giữ cứng `agnostic_nms=False`.
+- Slice Error Analysis tự động ghép `modeling/experiments/eda/image_tags.csv` theo 7 trục (kích thước bóng, chồng lấn người, live/replay, giữa/rìa, độ phân giải, mật độ người, giải đấu), luôn ghi `N` và gắn cờ `reliable_n=False` khi `N < 20`, kèm xuất Error Gallery (top-20 FN và top-20 FP thực thụ kèm ô phóng to 4×).
+- **Khóa chống rò rỉ Test:** `evaluate.py` từ chối `--split test` trừ khi truyền tường minh `--confirm-final-test-once`.
 
 ---
 
-### 7.2 Training
+### 7.2 Training (Hỗ trợ song song Local RTX 4060 8 GB & Google Colab)
 
-> **Ràng buộc:** full training do **kỹ sư chạy** trên Colab (có progress bar log, hỗ trợ resume). Agent chỉ chạy smoke test hoặc normal test ngắn theo [`TESTING.md`](TESTING.md).
+> **Phân vai thực thi:** Full fine-tuning (`E1`–`E5`) do **kỹ sư khởi chạy** (trên Local Laptop RTX 4060 8 GB sau khi reset máy giải phóng ~8 GB RAM, hoặc trên Google Colab bằng cùng script với `--profile colab`). Agent chỉ chạy Unit Tests, GPU Smoke Tests ngắn và đánh giá Baseline **E0**.
 
-Theo dõi: loss, task metric (AP/recall từng class), GPU utilization, learning rate.
+- **Kết quả GPU Smoke Test trên Local RTX 4060 Laptop 8 GB (`workers=0`, `amp=True`, `nbs=64`):**
+  - `E1 (yolo26n, 640, batch=16)`: **`2.57 GB`** VRAM (dư `5.43 GB`), `--resume` từ `epoch0.pt` chạy sạch ở **`2.60 GB`**, ước lượng full ~`8.0 phút/epoch` (~`8.0 giờ` cho 60 epoch).
+  - `E2 (yolo26n, 1280, batch=4)`: **`3.08 GB`** VRAM (dư `4.92 GB`), ước lượng full ~`20.1 phút/epoch`.
+  - `E3 (yolo26n-p2, 1280, batch=4)`: **`5.05 GB`** VRAM (dư `2.95 GB`), transfer `360/902` tensors (`240/240` backbone), ước lượng full ~`22.3 phút/epoch`.
+- **Phát hiện chống crash Windows (`WinError 1455`):** `DetectionTrainer.get_dataloader()` của Ultralytics dùng `workers * 2` cho validation, khiến `workers=2` sinh đồng thời `6` worker con nạp CUDA DLL trên Windows 16 GB RAM và gây lỗi pagefile/treo DataLoader. `local_rtx4060.yaml` đặt mặc định **`workers: 0`** và `runner.py` tích hợp **Windows Safety Guard** tự hạ `workers → 0` khi RAM trống `< 4 GB`.
+- **Input:** `modeling/configs/train_e*.yaml` + `modeling/configs/hardware/{local_rtx4060,colab}.yaml` + `modeling/data/processed/SoccerNet_v3_H250/`.
+- **Output:** `modeling/experiments/runs/<run_name>/{monitor/, val_eval/, weights/}`.
 
 ---
 
 ### 7.3 Training Monitoring
 
-Theo dõi train loss, validation loss, learning rate, GPU memory, throughput.
+Theo dõi trực tiếp qua progress bar terminal và tự động lưu tại `experiments/runs/<run_name>/monitor/`:
 
-Dấu hiệu cần chú ý:
+- `ball_metrics.csv`: theo dõi từng epoch riêng `ball(P, R, AP50, AP50-95)`, `person(P, R, AP50, AP50-95)`, `ball_score`, `fitness_default`, `peak_vram_reserved_gb`, `epoch_time_sec`, cờ `passed_person_guard` và `saved_best_ball`.
+- `results.csv`, `results.png`, `args.yaml`, `resolved_config.yaml`, `run_env.json` (ghi phần cứng, phiên bản, transfer stats, đỉnh VRAM, ước lượng ETA tách train/val).
 
-- Val loss tăng trong khi train loss giảm: overfit.
-- Recall ball dao động mạnh giữa các epoch: val ball chỉ 2,205 box, nên nhìn xu hướng thay vì từng epoch.
-- NaN hoặc loss nổ: giảm `lr0`.
-- GPU utilization thấp: nghẽn đọc dữ liệu (thường do đọc từ Drive).
+Dấu hiệu cần chú ý khi kỹ sư theo dõi run:
+- Val loss tăng khi train loss giảm: overfit → so sánh `best_ball.pt` vs các `epoch*.pt` sớm hơn bằng `evaluate.py --compare-run`.
+- Recall ball dao động mạnh giữa các epoch: val ball chỉ `2,205` box → xem xu hướng trên `ball_metrics.csv` thay vì phản ứng theo 1 epoch đơn lẻ.
+- NaN hoặc loss nổ: giảm `--lr0` (ví dụ `0.005`).
+- OOM GPU: giảm một nửa `--batch` (nhờ `nbs=64` cố định, hiệu quả tích lũy gradient vẫn giữ nguyên).
 
----
-
-Tổng hợp so sánh các run tại `docs/pipelines/experiment.md`.
+Tổng hợp so sánh các run tại [`docs/pipelines/experiment.md`](pipelines/experiment.md) và báo cáo đánh giá chi tiết tại [`docs/pipelines/evaluation.md`](pipelines/evaluation.md).

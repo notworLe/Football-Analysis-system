@@ -1,0 +1,33 @@
+# E0 — Zero-shot Baseline Evaluation (COCO pretrained yolo26n.pt, NO fine-tuning)
+# Establishes lower-bound baseline on Validation (2,726 images) to set Layer 2 target thresholds.
+
+run_name: e0_yolo26n_coco_640
+experiment_id: E0
+description: "Baseline yolo26n.pt (COCO pretrained, zero-shot) at imgsz=640 with explicit COCO->SoccerNet class remap."
+
+data_yaml: configs/data.yaml
+image_tags_csv: experiments/eda/image_tags.csv
+checkpoint: models/pretrained/yolo26n.pt
+
+# Explicit COCO class mapping -> SoccerNet_v3_H250 classes
+# COCO 32 = 'sports ball' -> 0 ('ball')
+# COCO 0  = 'person'      -> 1 ('person')
+coco_remap:
+  32: 0
+  0: 1
+
+eval:
+  split: valid
+  imgsz: 640
+  device: 0
+  half: true
+  batch: 1
+  conf_infer: 0.01           # Low inference floor for full PR / AP / conf-sweep computation
+  iou_match: 0.50
+  agnostic_nms: false        # Mandatory: 47.32% of balls overlap person boxes
+  max_det: 300
+  ball_center_radii_px: [5.0, 10.0]
+  conf_sweep_ball: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60]
+  default_conf_person: 0.25
+  error_gallery_top_k: 20
+  min_slice_n: 20

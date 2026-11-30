@@ -1,0 +1,29 @@
+# Hardware profile: Local Windows Laptop (RTX 4060 Laptop 8 GB VRAM, 15.2 GB System RAM)
+# Verified on PyTorch 2.15.0+cu132 + Ultralytics 8.4.215.
+# IMPORTANT WINDOWS SAFETY NOTE:
+#   Ultralytics DetectionTrainer.get_dataloader() spawns `workers` processes for train AND
+#   `workers * 2` processes for val simultaneously (3*workers Python processes, each committing
+#   ~1.5-2 GB CUDA DLL virtual memory on Windows `spawn`). `workers: 0` eliminates `WinError 1455`
+#   ("paging file is too small") and PyTorch DataLoader dead-worker hangs completely.
+#   After rebooting with >= 8 GB free RAM, user may optionally test `--workers 1` (max safe on 16 GB).
+
+profile_name: local_rtx4060
+device: 0
+amp: true
+workers: 0            # Guaranteed 0-crash on Windows 16 GB RAM (optional: --workers 1 after reboot)
+cache: false          # Never RAM-cache 14,358 HD frames on 15 GB RAM
+nbs: 64               # Fixed effective gradient batch size across all runs (accumulate = round(nbs / batch))
+min_free_ram_gb: 4.0  # Auto-clamps Windows workers -> 0 if free RAM is below this threshold
+max_safe_vram_gb: 6.8 # Preflight warning ceiling on 8.0 GB VRAM GPU
+
+# Micro-batch mapping by (model_tier, imgsz); avoids batch=-1 auto-batch variance
+batch_map:
+  yolo26n:
+    640: 16
+    1280: 4
+  yolo26n-p2:
+    640: 8
+    1280: 4
+  yolo26s:
+    640: 8
+    1280: 2

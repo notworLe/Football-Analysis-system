@@ -230,9 +230,16 @@ modeling/data/raw/SoccerNet_v3_H250/*
 modeling/data/interim/
 modeling/data/processed/
 modeling/experiments/runs/*/weights/
+modeling/experiments/runs/*/val_eval/error_gallery/
+modeling/experiments/runs/*/train_batch*.jpg
+modeling/experiments/runs/*/val_batch*.jpg
+modeling/experiments/runs/smoke_*/
+modeling/experiments/runs/*_preflight/
+modeling/experiments/runs/smoke_suite_summary.json
 modeling/experiments/eda/box_stats.csv
 modeling/experiments/eda/samples/
 modeling/models/
+modeling/.ultralytics/
 *.cache
 *.pt
 *.pth

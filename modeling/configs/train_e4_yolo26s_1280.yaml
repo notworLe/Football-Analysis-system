@@ -1,0 +1,58 @@
+# E4 — Fine-tune yolo26s at imgsz=1280 (isolates larger model capacity vs E2)
+
+run_name: e4_yolo26s_1280
+experiment_id: E4
+model_tier: yolo26s
+description: "Fine-tune yolo26s.pt (~10M params) at imgsz=1280 to evaluate capacity impact on ball."
+
+data_yaml: configs/data.yaml
+image_tags_csv: experiments/eda/image_tags.csv
+
+model:
+  cfg_or_weights: models/pretrained/yolo26s.pt
+  pretrained_weights: null
+
+train:
+  imgsz: 1280
+  epochs: 60
+  seed: 42
+  deterministic: true
+  optimizer: MuSGD
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.9
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  patience: 15
+  save_period: 5
+  val: true
+  plots: true
+  close_mosaic: 10
+  mosaic: 1.0
+  scale: 0.5
+  fliplr: 0.5
+  mixup: 0.0
+  copy_paste: 0.0
+  erasing: 0.0
+  agnostic_nms: false
+
+ball_checkpoint:
+  enabled: true
+  weight_ball_ap50: 0.50
+  weight_ball_ap50_95: 0.30
+  weight_ball_recall: 0.20
+  person_ap50_guard: 0.80
+  guard_start_epoch: 5
+
+eval:
+  imgsz: 1280
+  batch: 1
+  conf_infer: 0.01
+  agnostic_nms: false
+  max_det: 300
+  ball_center_radii_px: [5.0, 10.0]
+  conf_sweep_ball: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60]
+  default_conf_person: 0.25
+  error_gallery_top_k: 20
+  min_slice_n: 20

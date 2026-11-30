@@ -1,0 +1,13 @@
+# Portable dataset configuration for SoccerNet_v3_H250 (Layer 6.4)
+# Paths are relative POSIX paths resolved via `modeling/src/utils/paths.py`
+# against MODELING_ROOT and DATA_ROOT (Windows Local <-> Google Colab / Drive / SSD).
+
+path: data/processed/SoccerNet_v3_H250
+train: train/images
+val: valid/images
+test: test/images
+
+nc: 2
+names:
+  0: ball
+  1: person

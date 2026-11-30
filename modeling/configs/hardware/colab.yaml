@@ -1,0 +1,25 @@
+# Hardware profile: Google Colab (T4 16 GB / L4 24 GB / A100) + Google Drive
+# Recommended workflow on Colab:
+#   1. Clone repo on Google Drive (MODELING_ROOT=/content/drive/MyDrive/gitvanhub/Football-Analysis-system/modeling)
+#   2. Extract/copy dataset onto local Colab SSD (/content/data/raw/SoccerNet_v3_H250) and pass DATA_ROOT=/content/data
+#   3. Run `prepare_data.py` -> symlinks in /content/data/processed/, while runs/weights save to Drive MODELING_ROOT.
+
+profile_name: colab
+device: 0
+amp: true
+workers: 4
+cache: false
+nbs: 64
+min_free_ram_gb: 4.0
+max_safe_vram_gb: 13.5
+
+batch_map:
+  yolo26n:
+    640: 32
+    1280: 8
+  yolo26n-p2:
+    640: 16
+    1280: 8
+  yolo26s:
+    640: 16
+    1280: 8

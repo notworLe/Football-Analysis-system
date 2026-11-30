@@ -1,0 +1,2 @@
+checkpoint,ball_rank_score,ball_center_r5_recall,ball_center_r5_precision,ball_center_r5_f1,best_conf_ball,ball_fp_per_0ball_img,ball_ap50,ball_ap11,ball_ap50_95,person_ap50,person_ap11,person_ap50_95,overall_mAP50,overall_mAP50_95,infer_ms,total_ms
+yolo26n.pt,0.18841,0.23084,0.48246,0.31227,0.2,0.1927,0.18426,0.21585,0.0816,0.86073,0.83729,0.56435,0.5225,0.32298,13.81,22.66

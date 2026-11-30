@@ -1,0 +1,12 @@
+# Canonical Layer 6.2 exclusion list (10 exact within-train MD5 duplicates)
+# Verified on SoccerNet_v3_H250 (14,368 -> 14,358 unique train images; valid/test untouched)
+train	train/images/italy_serie-a_2016-2017_2016-10-26-21-45Napoli2-0Empoli_7_0.jpg	within_split_md5_duplicate: 166c80e1df85eb408da93ad5150df797
+train	train/images/spain_laliga_2016-2017_2016-08-27-21-15RealMadrid2-1CeltaVigo_24_0.jpg	within_split_md5_duplicate: 1c734766bcbb6ac633f9bf8d473a1f77
+train	train/images/spain_laliga_2014-2015_2015-02-21-18-00Barcelona0-1Malaga_2_0.jpg	within_split_md5_duplicate: 49504be96fb521a1525b25f0e8cf98a7
+train	train/images/spain_laliga_2016-2017_2016-08-20-19-15Barcelona6-2Betis_8_0.jpg	within_split_md5_duplicate: 52e7b8aa5ec20bffb29f5b722b1e23c4
+train	train/images/england_epl_2015-2016_2016-03-05-18-00Chelsea1-1StokeCity_34_0.jpg	within_split_md5_duplicate: 653a41ff47f2ed798248a302e01626bb
+train	train/images/europe_uefa-champions-league_2016-2017_2016-12-06-22-45Benfica1-2Napoli_31_0.jpg	within_split_md5_duplicate: 7a26128214f1c8dee57a7296b54df99e
+train	train/images/europe_uefa-champions-league_2016-2017_2016-11-23-22-45Celtic0-2Barcelona_1_0.jpg	within_split_md5_duplicate: 8aba5d5d8fa5cc1ea86a129bb675c618
+train	train/images/france_ligue-1_2016-2017_2016-12-21-22-50ParisSG5-0Lorient_27_1.jpg	within_split_md5_duplicate: 99bf7b3689fde3a3acdc3b2739ae4167
+train	train/images/spain_laliga_2016-2017_2017-05-21-21-00Barcelona4-2Eibar_0_0.jpg	within_split_md5_duplicate: 9a4ef03779dba1f7497022c6e42de66a
+train	train/images/england_epl_2015-2016_2016-01-03-16-30CrystalPalace0-3Chelsea_11_0.jpg	within_split_md5_duplicate: f03eb043fc758c78a120fd052e11e27a
