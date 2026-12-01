@@ -1,0 +1,105 @@
+run_name: e2_yolo26n_1280
+experiment_id: E2
+model_tier: yolo26n
+description: Fine-tune yolo26n.pt at imgsz=1280 (reduces <8px balls from 59.48% to
+  2.47%).
+data_yaml: configs/data.yaml
+image_tags_csv: experiments/eda/image_tags.csv
+model:
+  cfg_or_weights: models/pretrained/yolo26n.pt
+  pretrained_weights: null
+train:
+  imgsz: 1280
+  epochs: 80
+  seed: 42
+  deterministic: true
+  optimizer: MuSGD
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.9
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  patience: 20
+  save_period: 5
+  val: true
+  plots: true
+  close_mosaic: 10
+  mosaic: 1.0
+  scale: 0.5
+  fliplr: 0.5
+  mixup: 0.0
+  copy_paste: 0.0
+  erasing: 0.0
+  agnostic_nms: false
+  device: 0
+  amp: true
+  workers: 4
+  cache: false
+  nbs: 64
+  batch: 8
+ball_checkpoint:
+  enabled: true
+  weight_ball_ap50: 0.5
+  weight_ball_ap50_95: 0.3
+  weight_ball_recall: 0.2
+  person_ap50_guard: 0.8
+  guard_start_epoch: 5
+eval:
+  imgsz: 1280
+  batch: 1
+  conf_infer: 0.01
+  agnostic_nms: false
+  max_det: 300
+  ball_center_radii_px:
+  - 5.0
+  - 10.0
+  conf_sweep_ball:
+  - 0.05
+  - 0.1
+  - 0.15
+  - 0.2
+  - 0.25
+  - 0.3
+  - 0.35
+  - 0.4
+  - 0.5
+  - 0.6
+  default_conf_person: 0.25
+  error_gallery_top_k: 20
+  min_slice_n: 20
+hardware:
+  profile_name: local_rtx4060
+  min_free_ram_gb: 3.5
+  max_safe_vram_gb: 6.8
+effective_run_name: e2_yolo26n_1280
+effective_train_kwargs:
+  imgsz: 1280
+  epochs: 80
+  seed: 42
+  deterministic: true
+  optimizer: MuSGD
+  lr0: 0.01
+  lrf: 0.01
+  momentum: 0.9
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: false
+  patience: 20
+  save_period: 5
+  val: true
+  plots: true
+  close_mosaic: 10
+  mosaic: 1.0
+  scale: 0.5
+  fliplr: 0.5
+  mixup: 0.0
+  copy_paste: 0.0
+  erasing: 0.0
+  agnostic_nms: false
+  device: 0
+  amp: true
+  workers: 4
+  cache: false
+  nbs: 64
+  batch: 8

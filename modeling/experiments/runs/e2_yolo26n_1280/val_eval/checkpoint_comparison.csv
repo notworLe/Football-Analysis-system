@@ -1,0 +1,2 @@
+checkpoint,ball_rank_score,ball_center_r5_recall,ball_center_r5_precision,ball_center_r5_f1,best_conf_ball,ball_fp_per_0ball_img,ball_ap50,ball_ap11,ball_ap50_95,person_ap50,person_ap11,person_ap50_95,overall_mAP50,overall_mAP50_95,infer_ms,total_ms
+best_ball.pt,0.61837,0.73968,0.84116,0.78716,0.2,0.2023,0.63815,0.6148,0.30247,0.96623,0.90646,0.72982,0.80219,0.51615,17.91,29.89

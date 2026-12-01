@@ -1,8 +1,8 @@
 ---
 title: Football Object Detection - Pipeline Overall
 doc_type: Pipeline
-version: 0.1.0
-status: draft
+version: 1.0.0
+status: ready_for_report
 ---
 
 # Tóm tắt context cho agent
@@ -10,10 +10,9 @@ status: draft
 - **Trọng tâm duy nhất:** model **object detection** phát hiện `ball` và `person` (cầu thủ) tốt trên frame bóng đá truyền hình.
 - **Ngoài phạm vi (mục tương lai):** tracking, re-id, phân đội, pitch mapping, thống kê trận đấu.
 - **Dữ liệu:** dùng bản gốc `SoccerNet_v3_H250` của Moutselos & Maglogiannis (2023) trên [GitHub](https://github.com/kmouts/SoccerNet_v3_H250) / [Zenodo](https://zenodo.org/records/7808511) (DOI `10.5281/zenodo.7808511`, CC BY 4.0) đặt tại `modeling/data/raw/SoccerNet_v3_H250/`.
-- **Môi trường & Cấu trúc:** toàn bộ cấu trúc ML tính từ thư mục `modeling/`; xử lý dữ liệu (Audit/EDA/Preprocessing) chạy ở local, full training chạy trên Google Colab (clone repo lên Google Drive, giữ nguyên cấu trúc `modeling/`).
-- **Khởi tạo model:** chưa chốt.
-  **Không** dùng weights đã train/fine-tune sẵn trên dữ liệu bóng đá của bên thứ ba.
-- **Ràng buộc chung:** không bịa số liệu; mọi con số metric chỉ ghi sau khi chạy thật.
+- **Môi trường & Cấu trúc:** toàn bộ cấu trúc ML tính từ thư mục `modeling/`; hỗ trợ chạy đồng bộ cả **Local Windows (RTX 4060 Laptop 8 GB VRAM)** lẫn **Google Colab + Google Drive** qua `modeling/src/utils/paths.py`.
+- **Khởi tạo & Mô hình đã chốt:** `yolo26n.pt` (COCO pretrained, `2.39M` fused params, NMS-free end-to-end) fine-tune có kiểm soát qua chuỗi `E0 (Zero-Shot 640) → E1 (Fine-tune 640) → E2 (Fine-tune 1280)`. **Không** dùng weights đã train/fine-tune sẵn trên dữ liệu bóng đá của bên thứ ba.
+- **Ràng buộc chung:** không bịa số liệu; mọi con số metric đều được đo trực tiếp bằng mã nguồn đánh giá thống nhất (`modeling/scripts/evaluate.py`).
 
 ---
 
@@ -65,7 +64,10 @@ status: draft
 - **Input (hệ thống):** Video trận đấu truyền hình (chuỗi frame RGB, 1280x720 hoặc 1920x1080). Dữ liệu được cung cấp hiện là ảnh rời, chỉ phục vụ Task 1.
 - **Output (hệ thống):** Vị trí người và bóng trong từng frame (Task 1); ID, đội, tọa độ sân, thống kê (Task 2 đến 5, mở rộng).
 - **Target:**
-  - _Mức tối thiểu phải hoàn thành:_ Task 1, model detect tốt cả `ball` và `person`. `ball` là class quyết định vì nhỏ, nhanh, hay bị che. Ngưỡng mục tiêu cụ thể chốt sau baseline `[Kỹ sư điền sau E0]`.
+  - _Mức tối thiểu phải hoàn thành:_ Task 1, model detect tốt cả `ball` và `person`. `ball` là class quyết định vì nhỏ, nhanh, hay bị che.
+  - _Ngưỡng mục tiêu đã chốt sau E0 và đối chiếu Paper Table I (Moutselos & Maglogiannis, 2023):_
+    - Vượt rõ rệt Baseline nội bộ **E0** (`Ball AP@0.5 = 0.1843`, `Center r=5px Recall = 0.2308`, `Person AP@0.5 = 0.8607`).
+    - Cạnh tranh/vượt mốc mạnh nhất của paper gốc **`YOLOv8n @ 1200`** trên cùng tập Test (`Ball AP11 >= 0.5361`, `Ball COCO mAP >= 0.2362`, `Ball Center r=5px Recall >= 0.707`, `Person COCO mAP >= 0.7025`) với kích thước model gọn nhẹ (`~2.4M` params). → **Đã đạt & vượt toàn diện ở E2 (Layer 8).**
   - _Mở rộng:_ chỉ ghi mục tiêu đo lường khi bắt đầu làm từng task; chưa gắn tiêu chí chấp nhận.
 
 - **Dữ liệu:**
@@ -570,7 +572,7 @@ Ghi chú quan trọng từ audit thực tế:
 
 **Quy trình lặp & Bảo đảm công bằng (đã kiểm chứng thực tế):**
 
-- **Batch size & Gradient Accumulation (`nbs=64`):** đã xác minh Ultralytics tự tính `accumulate = max(round(nbs / batch), 1)`. Vì vậy mọi run Local (`batch=16` ở 640, `batch=4` ở 1280) và Colab đều giữ chung effective batch size `64`; không dùng `batch=-1`.
+- **Batch size & Gradient Accumulation (`nbs=64`):** đã xác minh Ultralytics tự tính `accumulate = max(round(nbs / batch), 1)`. Vì vậy mọi run Local (`batch=32` ở `640`, `batch=8` ở `1280` cho `yolo26n`, `batch=4` ở `1280` cho `yolo26n-p2`/`yolo26s`) và Colab đều giữ chung effective batch size `64`; không dùng `batch=-1`.
 - **Transfer cho E3 (`yolo26n-p2`):** đã kiểm chứng trực tiếp `YOLO("yolo26n-p2.yaml").load("yolo26n.pt")` khớp chính xác **`360 / 902` tensors = 100% Backbone (`240/240` lớp `0..10`) + nhánh top-down FPN (`11..16`)** (các lớp `17+` dịch chỉ số do chèn P2). Runner tự in và lưu thống kê transfer vào `monitor/run_env.json`.
 - **Early stopping & Epochs:** đặt thống nhất `epochs=80`, `patience=20` cho E1–E5 (vừa đủ dư địa hội tụ vượt mốc epoch 56 của paper, nhất là cho `E2 1280` và `E3 P2`, tránh dừng quá sớm do val ball chỉ có `2,205` box dễ dao động theo từng epoch).
 - **Chế độ `--preflight` và `--pilot`:** hỗ trợ sẵn trên `modeling/scripts/train.py` (`--preflight` chạy 1 epoch `fraction=0.1` để đo VRAM + ước lượng thời gian tách riêng train/val; `--pilot` chạy 20 epoch `fraction=0.25` để sàng lọc E3/E4/E5 trước khi chạy full).
@@ -593,30 +595,169 @@ Ghi chú quan trọng từ audit thực tế:
 
 ### 7.2 Training (Hỗ trợ song song Local RTX 4060 8 GB & Google Colab)
 
-> **Phân vai thực thi:** Full fine-tuning (`E1`–`E5`) do **kỹ sư khởi chạy** (trên Local Laptop RTX 4060 8 GB sau khi reset máy giải phóng ~8 GB RAM, hoặc trên Google Colab bằng cùng script với `--profile colab`). Agent chỉ chạy Unit Tests, GPU Smoke Tests ngắn và đánh giá Baseline **E0**.
+> **Phân vai thực thi:** Full fine-tuning (`E1`, `E2`) do **kỹ sư trực tiếp khởi chạy** trên Local Laptop RTX 4060 8 GB ở chế độ thuần Terminal (và tương thích 100% với Google Colab qua `--profile colab`).
 
-- **Kết quả GPU Smoke Test trên Local RTX 4060 Laptop 8 GB (High-Throughput Terminal Mode, `amp=True`, `nbs=64`, `WindowsSafeDetectionTrainer` — train `workers=4`, val `workers=0`):**
-  - `E1 (yolo26n, 640, batch=32)`: **`4.77 GB`** VRAM (dư `3.23 GB`), `--resume` từ `epoch0.pt` chạy sạch ở **`4.79 GB`**, tốc độ đo thật **`~2.70 phút/epoch`** (~`3.6 giờ` cho 80 epoch, nhanh gấp `3×` so với `workers=0`).
-  - `E2 (yolo26n, 1280, batch=8)`: **`5.79 GB`** VRAM (dư `2.21 GB`), ước lượng ~`7–10 phút/epoch` khi tắt IDE chạy thuần Terminal.
-  - `E3 (yolo26n-p2, 1280, batch=4)`: **`5.04 GB`** VRAM (dư `2.96 GB`), transfer `360/902` tensors (`240/240` backbone).
-  - `E4 (yolo26s, 1280, batch=4)`: **`5.71 GB`** VRAM (dư `2.29 GB`).
 - **Kiến trúc chống crash Windows (`WindowsSafeDetectionTrainer`):** `DetectionTrainer.get_dataloader()` gốc nhân đôi `workers * 2` cho validation, dễ gây `WinError 1455` trên Windows 16 GB RAM. `WindowsSafeDetectionTrainer` trong `modeling/src/training/runner.py` giữ đủ **`workers=4`** cho train (nhanh gấp 3×) nhưng ép **`workers=0`** cho validation & `final_eval`, kèm 3-tier Adaptive RAM Guard (tự hạ `4 → 2 → 0` nếu RAM trống `< 6 GB` / `< 3.5 GB`).
+- **Kết quả vận hành Training thực tế trên RTX 4060 Laptop 8 GB (`amp=True`, `nbs=64`, `optimizer=MuSGD`, `lr0=0.01`, `seed=42`):**
+  - **E1 (`e1_yolo26n_640` — `imgsz=640, batch=32`):** Chạy trọn **`80 / 80` epochs** trong **`3.46 giờ`** (`12,447.3 s`, trung bình `154.7 s/ep`), Peak VRAM Reserved **`5.30 / 8.00 GB`** (dư `2.70 GB`, `0` crash / `0` OOM). Đỉnh `best_ball.pt` tại Epoch 63 (`ball_score = 0.4004`), `best.pt` tại Epoch 68 (`fitness = 0.4691`).
+  - **E2 (`e2_yolo26n_1280` — `imgsz=1280, batch=8`):** Chạy sạch **`28 / 80` epochs** trong **`4.37 giờ`** (`15,735.5 s`, trung bình `562.0 s/ep`), Peak VRAM Reserved **`6.03 / 8.00 GB`** (dư `1.97 GB`, `0` crash / `0` OOM). Do giới hạn thời gian báo cáo (52 epoch còn lại ước ~8.1 giờ), kỹ sư dừng sạch sau Epoch 28; `best_ball.pt == best.pt == last.pt` cùng đạt đỉnh mới tại **Epoch 28** (`ball_score = 0.5357`, `fitness = 0.5285`), giữ nguyên `last.pt` chưa strip để tiếp tục `--resume` từ Epoch 29 sau báo cáo.
+  - **E3 (`yolo26n-p2`, `1280, batch=4`) & E4 (`yolo26s`, `1280, batch=4`):** Đã qua GPU Smoke Test / VRAM probe (`5.04 GB` & `5.71 GB`, transfer `360/902` = `240/240` backbone cho E3), để sẵn cho vòng cải tiến sau báo cáo.
 - **Input:** `modeling/configs/train_e*.yaml` + `modeling/configs/hardware/{local_rtx4060,colab}.yaml` + `modeling/data/processed/SoccerNet_v3_H250/`.
-- **Output:** `modeling/experiments/runs/<run_name>/{monitor/, val_eval/, weights/}`.
+- **Output:** `modeling/experiments/runs/{e1_yolo26n_640, e2_yolo26n_1280}/{monitor/, val_eval/, weights/}`.
 
 ---
 
 ### 7.3 Training Monitoring
 
-Theo dõi trực tiếp qua progress bar terminal và tự động lưu tại `experiments/runs/<run_name>/monitor/`:
+![01. Training Dynamics E1 vs E2](../experiments/comparison/plots/01_training_curves_e1_vs_e2.png)
 
-- `ball_metrics.csv`: theo dõi từng epoch riêng `ball(P, R, AP50, AP50-95)`, `person(P, R, AP50, AP50-95)`, `ball_score`, `fitness_default`, `peak_vram_reserved_gb`, `epoch_time_sec`, cờ `passed_person_guard` và `saved_best_ball`.
-- `results.csv`, `results.png`, `args.yaml`, `resolved_config.yaml`, `run_env.json` (ghi phần cứng, phiên bản, transfer stats, đỉnh VRAM, ước lượng ETA tách train/val).
+- **Artifacts theo dõi (`monitor/`):** cả E1 và E2 đều lưu đầy đủ `ball_metrics.csv`, `results.csv`, `results.png`, `args.yaml`, `resolved_config.yaml`, `run_env.json` (với E2 dừng sớm ở Ep 28, bảng điều khiển `monitor/results.png` và `run_env.json` đã được đồng bộ đầy đủ từ log 28 epoch gốc mà không ảnh hưởng `last.pt`).
+- **Phân tích xu hướng hội tụ đo thực tế:**
+  - **Xác nhận trực tiếp dự báo EDA ở ngay Epoch 1:** E2 (`1280`) ngay ở **Epoch 1** đã đạt `Ball AP@0.5 = 0.4804` (`AP@0.5:0.95 = 0.2085`) — **ngang bằng toàn bộ E1 (`640`) sau khi chạy hết 80 epoch** (`0.4821` / `0.2141`).
+  - **Không có dấu hiệu overfitting ở cả hai run:** E1 có `val/box_loss` giảm về `1.021` và đi ngang ổn định từ Ep 60–80 (chạm trần vật lý của độ phân giải 640); E2 có `val/box_loss` giảm đều `1.032 → 0.946` và `val/cls_loss` giảm `0.488 → 0.396` suốt Ep 1–28, đường cong `Ball AP@0.5` vẫn đang đi lên ở Ep 28 (`0.6403`).
+  - **Xác minh thực nghiệm lợi ích của `BallCheckpointCallback` (`best_ball.pt`):** Trong giai đoạn Ep 24–27 của E2, `person AP@0.5:0.95` nhích lên làm `best.pt` mặc định bị ghi đè ở Ep 26 dù `ball AP@0.5` tụt (`0.6331 → 0.6255`), trong khi `best_ball.pt` vẫn bảo toàn đỉnh bóng Ep 24 cho tới khi cả hai cùng vượt đỉnh mới tại Ep 28.
 
-Dấu hiệu cần chú ý khi kỹ sư theo dõi run:
-- Val loss tăng khi train loss giảm: overfit → so sánh `best_ball.pt` vs các `epoch*.pt` sớm hơn bằng `evaluate.py --compare-run`.
-- Recall ball dao động mạnh giữa các epoch: val ball chỉ `2,205` box → xem xu hướng trên `ball_metrics.csv` thay vì phản ứng theo 1 epoch đơn lẻ.
-- NaN hoặc loss nổ: giảm `--lr0` (ví dụ `0.005`).
-- OOM GPU: giảm một nửa `--batch` (nhờ `nbs=64` cố định, hiệu quả tích lũy gradient vẫn giữ nguyên).
+---
 
-Tổng hợp so sánh các run tại [`docs/pipelines/experiment.md`](pipelines/experiment.md) và báo cáo đánh giá chi tiết tại [`docs/pipelines/evaluation.md`](pipelines/evaluation.md).
+### 7.4 Training Loop & Experiments Management (Phân tích vòng lặp thí nghiệm `E0 → E1 → E2`)
+
+Toàn bộ quá trình huấn luyện không chạy mù quáng cả loạt cấu hình mà vận hành theo **vòng lặp có kiểm soát (Controlled Iterative Training Loop)**: mỗi vòng chỉ thay đổi **đúng 1 biến**, đo thống nhất trên Validation (`2,726` ảnh), phân tích nút thắt lỗi bằng biểu đồ và lát cắt `image_tags.csv`, rồi mới ra quyết định **Dừng / Tiếp**.
+
+```mermaid
+flowchart LR
+    E0["Vòng 0: E0 Baseline\nyolo26n COCO @ 640\nBall AP@0.5 = 0.1843\nCenter R@5px = 23.1%"] -->|"Chưa đạt\n(domain gap + motion blur + dính người 3.2%)"| E1["Vòng 1: E1 Fine-Tune\nyolo26n @ 640 (80/80 ep)\nBall AP@0.5 = 0.4816\nCenter R@5px = 57.1%"]
+    E1 -->|"Chưa đủ để dừng\n(bão hòa từ Ep 60, trần Recall ~65%,\n1080p 51.4%, dính người 29.2%)"| E2["Vòng 2: E2 High-Res\nyolo26n @ 1280 (Ep 28/80)\nBall AP@0.5 = 0.6381\nCenter R@5px = 74.0%"]
+    E2 -->|"Ngoại lệ thời gian (còn ~8.1h)\nNHƯNG đã vượt xa E0, E1 &\nPaper YOLOv8n @ 1200"| STOP["Chốt dừng Fine-Tune đợt báo cáo\n(giữ last.pt để --resume sau)\n→ Chấm Test 1 lần: Ball AP11 = 0.6301\nCenter R@5px = 74.67% → PASS"]
+    STOP -.->|"Mở rộng sau báo cáo"| NEXT["Resume E2 (Ep 29→80)\n→ E5 (Aug) / E3 (P2)"]
+```
+
+---
+
+#### Vòng 0 — Baseline E0 (`yolo26n.pt` COCO Zero-Shot @ `imgsz=640`)
+
+| Khía cạnh | Nội dung áp dụng cho E0 |
+| :--- | :--- |
+| **What** | Đánh giá trực tiếp (inference-only, không train) trọng số pretrained COCO `yolo26n.pt` (`2.39M` fused params) ở `imgsz=640` có ánh xạ tường minh `COCO 32 (sports ball) → 0 (ball)` và `COCO 0 (person) → 1 (person)`. |
+| **Why** | Cần mốc tham chiếu thấp nhất để định lượng chính xác lợi ích ròng của domain fine-tuning và lộ rõ điểm yếu thực sự của detector tổng quát trên dữ liệu bóng đá long-shot. |
+| **When** | Thực thi bắt buộc trước mọi vòng training, ngay sau khi hoàn tất Layer 6.4 (`data/processed/`) và pass Smoke Test. |
+| **Which** | `ultralytics 8.4.215`, `modeling/configs/eval_e0_baseline.yaml`, `modeling/scripts/evaluate.py`, `modeling/src/evaluation/{metrics,error_analysis}.py`. |
+| **How** | Chạy `python modeling/scripts/evaluate.py --config configs/eval_e0_baseline.yaml --split valid` trên đủ `2,726` ảnh `valid` (`batch=1`, FP16 `quantize=16`, `agnostic_nms=False`). |
+
+- **Kết quả & Quyết định sau Vòng 0:** `Person AP@0.5 = 0.8607` đạt nền tốt, nhưng **`Ball AP@0.5 = 0.1843`**, `AP11 = 0.2159`, `Center r=5px Recall = 23.08%`; riêng lát cắt `heavy_or_inside_person` sập xuống **`3.19%`**, `1920x1080` tụt còn `AP@0.5 = 0.1454`. → **Kết luận: Chưa đạt — chuyển sang Vòng 1 (E1) để đo tác động riêng của Domain Fine-Tuning ở cùng `imgsz=640`.**
+
+---
+
+#### Vòng 1 — E1 (`yolo26n` Fine-Tune @ `imgsz=640`, trọn `80 / 80` epochs)
+
+| Khía cạnh | Nội dung áp dụng cho E1 |
+| :--- | :--- |
+| **What** | Full fine-tuning toàn mạng `yolo26n.pt` (không freeze backbone, NMS-free `end2end=True`, `reg_max=1`, STAL + `E2EDetectLoss`) trên `14,358` ảnh train sạch ở `imgsz=640`, `epochs=80`, `batch=32`, `nbs=64` (accumulate 2×), `optimizer=MuSGD(lr0=0.01, momentum=0.9)`, `lrf=0.01`, `warmup_epochs=3.0`, `close_mosaic=10`, `patience=20`, `save_period=5`, `seed=42`, `agnostic_nms=False`. |
+| **Why** | Cô lập duy nhất **1 biến thay đổi là Domain Fine-Tuning** (giữ nguyên `imgsz=640` như E0) nhằm trả lời rõ: *"Học đặc trưng miền bóng đá (bóng nhòe chuyển động, bóng dưới chân cầu thủ, sân cỏ/biển LED châu Âu) giúp cải thiện bao nhiêu khi chưa tăng độ phân giải?"* Đồng thời đối chiếu 1-1 với mốc `YOLOv8n fine-tune @ 640` của paper gốc. |
+| **When** | Thực thi ngay sau khi có mốc E0; là vòng huấn luyện chuẩn chi phí thấp (`~2.58 phút/ep`, tổng `3.46 giờ` trên RTX 4060 Laptop) trước khi chi tài nguyên cao gấp ~3.6× cho độ phân giải `1280`. |
+| **Which** | `ultralytics 8.4.215`, `PyTorch 2.15.0+cu132`, `WindowsSafeDetectionTrainer` (`modeling/src/training/runner.py` — train `workers=4`, val `workers=0` chống `WinError 1455`), `BallCheckpointCallback` (`callbacks.py` — lưu song song `best_ball.pt`), `modeling/configs/train_e1_yolo26n_640.yaml` + `hardware/local_rtx4060.yaml`, `train.py` & `evaluate.py`. |
+| **How** | Chạy thuần Terminal `python modeling/scripts/train.py --config configs/train_e1_yolo26n_640.yaml --profile local` (`Peak VRAM = 5.30 / 8.00 GB`, `0` crash). Sau khi xong 80 epoch, dùng `evaluate.py` chấm đối chiếu `best.pt` (Ep 68) vs `best_ball.pt` (Ep 63) trên cùng `2,726` ảnh `valid` và phân rã 7 lát cắt `image_tags.csv`. |
+
+![E1 Full 80-Epoch Training & Validation Curves](../experiments/runs/e1_yolo26n_640/monitor/results.png)
+
+![E1 Validation Precision-Recall Curve (Ball vs Person)](../experiments/runs/e1_yolo26n_640/monitor/BoxPR_curve.png)
+
+- **Phân tích kết quả sau 80 epoch của E1 (`valid`, `2,726` ảnh):**
+  - **Cải thiện rất mạnh so với E0:** `Ball AP@0.5` tăng **2.6×** (`0.1843 → 0.4816`), `Ball AP11` tăng `0.2159 → 0.4903` (vượt xa mốc `YOLOv8n @ 640` `0.3093` của paper gốc), `Ball COCO mAP` tăng `0.0816 → 0.2094`, `Center r=5px Recall` tăng **`23.08% → 57.14%`**, `0-ball FP/img` giảm còn **`0.1317`**, `Person AP@0.5` đạt **`0.9564`** (`COCO mAP = 0.7110`).
+  - **Bằng chứng chạm trần vật lý của `imgsz=640` (từ 2 biểu đồ trên & Slice Error Analysis):**
+    1. Trên `results.png`, toàn bộ `val/box_loss` (`~1.021`), `val/cls_loss` (`~0.385`), `mAP50` và `mAP50-95` **bão hòa phẳng từ Epoch 55–80** — ngay cả khi tắt mosaic ở Epoch 70 làm `train/box_loss` tụt mạnh nhưng validation vẫn đứng yên. Như vậy chạy thêm epoch ở `640` không còn tác dụng.
+    2. Trên `BoxPR_curve.png`, trong khi đường `person` (`0.976`) áp sát góc phải trên, đường `ball` (`0.478`) **đâm thẳng xuống mốc Recall tối đa `~0.65`** — tức ~35% quả bóng biến mất hoàn toàn ở đầu vào `640` (khớp trực tiếp EDA 6.3: `59.48%` bóng nhỏ hơn stride `8 px` của tầng P3).
+    3. Trên lát cắt lỗi `valid`: `heavy_or_inside_person` vẫn còn yếu (`29.17%` Recall, sót `510/720` bóng), ảnh `1920x1080` (`51.41%` Recall) tụt `-8.1 pts` so với `1280x720` (`59.48%`), và vẫn còn dưới mốc mạnh nhất của paper gốc (`YOLOv8n @ 1200`: `Ball AP11 = 0.5361`, `COCO mAP = 0.2362`, `R@5px = 70.7%`).
+- **→ Kết luận Vòng 1:** E1 đã chứng minh pipeline học rất tốt và không bị overfit, **nhưng CHƯA PHÙ HỢP để dừng** vì bị nghẽn cổ chai độ phân giải `640`. **Quyết định: TIẾP TỤC sang Vòng 2 (E2 @ `imgsz=1280`)** theo đúng thứ tự ưu tiên số 1 từ EDA.
+
+---
+
+#### Vòng 2 — E2 (`yolo26n` Fine-Tune @ `imgsz=1280`, dừng sạch có kiểm soát tại Epoch `28 / 80`)
+
+| Khía cạnh | Nội dung áp dụng cho E2 |
+| :--- | :--- |
+| **What** | Fine-tune cùng kiến trúc và trọng số gốc `yolo26n.pt` với **đúng 1 biến đổi duy nhất: nâng `imgsz` từ `640 → 1280`**. Giữ bất biến toàn bộ siêu tham số so với E1 (`seed=42`, `optimizer=MuSGD`, `lr0=0.01`, `momentum=0.9`, `lrf=0.01`, `epochs=80`, `patience=20`, `nbs=64`, `agnostic_nms=False`); micro-batch điều chỉnh `32 → 8` (tự động `accumulate = 8×`) để bảo toàn đúng effective batch size `64` trong giới hạn 8 GB VRAM. |
+| **Why** | Phá trực tiếp nút thắt kích thước pixel mà E1 đụng trần: theo mô phỏng letterbox ở EDA 6.3, tăng `640 → 1280` làm tỷ lệ bóng `< 8 px` (dưới stride P3) rơi từ **`59.48%` xuống `2.47%`** (`0.00% < 4 px`), giúp mạng giữ trọn chi tiết quả bóng ở ảnh `1080p`, cảnh `live` góc rộng và bóng dính sát giày/tất cầu thủ. |
+| **When** | Kích hoạt ngay sau khi E1 bão hòa ở `640` và Slice Error Analysis xác nhận độ phân giải là nguyên nhân gốc của trần Recall `~0.65`. |
+| **Which** | Cùng hệ sinh thái với E1 (`ultralytics 8.4.215`, `WindowsSafeDetectionTrainer`, `BallCheckpointCallback`, `modeling/configs/train_e2_yolo26n_1280.yaml`, `train.py` có `--resume`, `evaluate.py` có khóa `--confirm-final-test-once`, cùng `matplotlib`/`pandas` đồng bộ biểu đồ monitoring từ `results.csv` và `ball_metrics.csv` khi dừng sớm). |
+| **How** | Khởi chạy `python modeling/scripts/train.py --config configs/train_e2_yolo26n_1280.yaml --profile local` (`Peak VRAM = 6.03 / 8.00 GB`, dư `1.97 GB`, `~9.37 phút/ep`, `0` crash). Dừng sạch sau khi hoàn tất Epoch 28, đồng bộ `monitor/{results.png, run_env.json}` (giữ nguyên `weights/last.pt`), chấm Validation (`2,726` ảnh) để khóa `conf_ball* = 0.20`, rồi chấm **1 lần duy nhất trên Held-Out Test (`2,692` ảnh)**. |
+
+![E2 Monitoring Dashboard — Epochs 1–28 / 80](../experiments/runs/e2_yolo26n_1280/monitor/results.png)
+
+- **Xử lý ngoại lệ ràng buộc thời gian (Early-Stop Exception & Lý do dừng fine-tune tại đây):**
+  - **Ngoại lệ thực tế:** Do độ phân giải `1280` tăng diện tích feature map lên **4×**, mỗi epoch trên RTX 4060 Laptop tốn trung bình `562.0 s` (`~9.37 phút/ep` → trọn 80 epoch cần `~12.45 giờ`). Tại thời điểm cần chốt số liệu cho hạn báo cáo (chỉ còn `< 3 giờ`), E2 đã chạy sạch **`28 / 80` epochs (`4.37 giờ`)** — **không đủ thời gian chạy hết 52 epoch còn lại (~8.1 giờ) cũng như các cấu hình tiếp theo (`E3 P2`, `E4 26s`, `E5 Aug`)**.
+  - **Quy trình dừng an toàn & minh bạch:**
+    1. Kỹ sư dừng sạch ngay sau khi Epoch 28 ghi xong toàn bộ checkpoint (`best_ball.pt == best.pt == last.pt` cùng đạt đỉnh mới `ball_score = 0.5357`, `fitness = 0.5285`).
+    2. **Giữ nguyên 100% file `weights/last.pt` (`15.06 MB`, `epoch=27`, `optimizer=OK`)** không strip để bất cứ lúc nào sau buổi báo cáo cũng có thể chạy tiếp từ Epoch 29 bằng lệnh `--resume`; bản promote sang `modeling/models/final_e2_yolo26n_1280_ep28_best_ball.pt` (`5.31 MB`) chỉ strip trên bản sao.
+    3. Ghi rõ trên mọi bảng kết quả rằng mốc Ep 28/80 là **cận dưới (lower bound)** của E2 vì `val/box_loss` vẫn đang đi xuống (`1.032 → 0.946`) và mô hình chưa đi vào giai đoạn LR thấp + 10 epoch `close_mosaic`.
+  - **Bằng chứng định lượng chứng minh E2 (Ep 28) ĐÃ VƯỢT MỤC TIÊU để chốt báo cáo:**
+    - **Ngay tại Epoch 1**, E2 (`Ball AP@0.5 = 0.4804`) đã bằng trọn 80 epoch của E1 (`0.4821`) — xem biểu đồ `01_training_curves_e1_vs_e2.png` ở mục 7.3.
+    - **Trên Validation (`2,726` ảnh):** `Ball AP@0.5 = 0.6381` (**+0.454** vs E0, **+0.157** vs E1), `Ball AP11 = 0.6148`, `Ball COCO mAP = 0.3025`, `Ball Center r=5px Recall = 73.97%` (`Precision = 84.12%`, `F1 = 0.7872`), `Person AP@0.5 = 0.9662` (`COCO mAP = 0.7298`). Nhóm `heavy_or_inside_person` nhảy gấp đôi so với E1 (`29.2% → 59.3%`, **18.6×** E0), `1920x1080` vọt từ `51.4% → 71.3%`, `tiny`/`small` đạt **`75.1%–76.2%`**.
+    - **Trên Held-Out Test (`2,692` ảnh, 1 lần duy nhất @ khóa Val `conf_ball* = 0.20`):** **`Ball AP11 = 0.6301`** (**+0.0940** so với Paper `YOLOv8n @ 1200` `0.5361`), **`Ball COCO mAP = 0.2745`** (**+0.0383** so với `0.2362`), **`Ball Center r=5px Recall = 74.67%`** (**+3.97 pts** so với `70.7%`), `0-ball FP = 0.1849/img`, **`Person COCO mAP = 0.7123`** (**+0.0098** so với `0.7025`), độ trễ `17.91 ms` infer (~33.5 FPS) và nhẹ hơn **20.5% số tham số** (`2.39M` vs `3.01M`).
+- **→ Kết luận Vòng 2 & Quyết định cuối cho đợt báo cáo:** **CHỐT DỪNG FINE-TUNE TẠI E2 (Epoch 28/80)** để chuyển sang đánh giá cuối (Layer 8) và phân tích lỗi cho lộ trình mở rộng (Layer 9). Quyết định này vừa **thỏa mãn và vượt toàn diện mục tiêu Object Detection đã đặt ra**, vừa **tuân thủ nguyên tắc thực nghiệm có điều kiện của `TASK.md`** (*"lặp đến khi đạt mục tiêu hoặc hết tài nguyên/thời gian"*), đồng thời **bảo toàn trạng thái `--resume`** để tiếp tục tối ưu (`E2 Ep 29→80`, `E5 Aug`, `E3 P2`) sau khi hoàn thành báo cáo.
+
+---
+
+# 8. Evaluation Layer
+
+> Quy trình đánh giá thống nhất bằng 1 mã nguồn duy nhất (`modeling/scripts/evaluate.py`, `batch=1`, FP16 `quantize=16`, `agnostic_nms=False`, `conf_infer=0.01`, RTX 4060 Laptop). Chi tiết đầy đủ xem [`pipelines/evaluation.md`](pipelines/evaluation.md) và [`pipelines/experiment.md`](pipelines/experiment.md).
+
+## 8.1 Evaluation on Validation (`2,726` ảnh, `2,205` GT balls, `36,834` GT persons, `524` ảnh 0-ball)
+
+![02. Object Detection Benchmark E0 → E1 → E2 vs Paper Table I](../experiments/comparison/plots/02_ablation_e0_e1_e2_vs_paper.png)
+
+| Run (Checkpoint) | `imgsz` | Yếu tố đổi (1 biến / run) | Ball AP@0.5 | Ball AP11 | Ball AP@0.5:0.95 | Ball Center R (`r=5px`) | Ball Center P (`r=5px`) | `conf_ball*` | 0-Ball FP/img (`N=524`) | Person AP@0.5 | Person AP@0.5:0.95 | Latency `batch=1` (infer / total) |
+| :--- |---:|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **E0** (`yolo26n.pt` COCO) | 640 | Baseline zero-shot | 0.1843 | 0.2159 | 0.0816 | 0.2308 | 0.4825 | `0.20` | 0.1927 (`83.2%` clean) | 0.8607 | 0.5644 | `13.81 / 22.66 ms` |
+| **E1** (`best.pt`, Ep 68/80) | 640 | + Fine-tune trên `SoccerNet_v3_H250` | 0.4816 | 0.4903 | 0.2094 | 0.5714 | 0.8056 | `0.25` | **0.1317** (`88.0%` clean) | 0.9564 | 0.7110 | `14.16 / 22.42 ms` |
+| **E2** (`best_ball.pt`, Ep 28/80) ★ | **1280** | **+ Nâng `imgsz` `640 → 1280`** | **0.6381** | **0.6148** | **0.3025** | **0.7397** | **0.8412** | **`0.20`** | 0.2023 (`80.9%` clean)* | **0.9662** | **0.7298** | **`17.91 / 29.89 ms`** (~33.5 FPS) |
+
+*\*Ở `conf_ball = 0.25` trên Validation, E2 giữ `F1 = 0.7871` (ngang `0.7872` tại `0.20`) trong khi hạ báo nhầm ảnh không bóng xuống `0.1641 FP/img` (`84.7%` ảnh sạch). Trên bán kính `r = 10 px`, Recall bóng của E2 đạt `77.42%` (`F1 = 0.8238`).*
+
+- **Quyết định Gate Layer 8.1:** **PASS** — **E2 (`best_ball.pt`, Epoch 28 @ 1280)** vượt xa E0 và E1 trên mọi chỉ số mục tiêu, tách rõ đóng góp của từng yếu tố (Domain Fine-tuning tăng `Ball AP@0.5` thêm `+0.297`, nâng độ phân giải `640 → 1280` tăng tiếp `+0.157`). Chốt **E2 (`best_ball.pt`, `conf_ball* = 0.20`, `conf_person = 0.25`)** đi đánh giá Test 1 lần duy nhất.
+
+#### Minh họa trực quan Trước / Sau trên tập Validation (`E0 Baseline` vs `E2 Final Model`)
+
+![04. Qualitative Demo E0 vs E2](../experiments/comparison/plots/04_demo_e0_vs_e2_qualitative.jpg)
+
+*Ghi chú hình demo:* (1) UCL `RealMadrid3-1Napoli_1` (`1080p` bóng nhỏ): E0 sót bóng, chỉ bắt `8` người → E2 bắt trúng bóng (`0.67`) và đủ `16` người; (2) EPL `Chelsea2-2Swansea_17` (bóng dính chân cầu thủ `IoA>=0.5`): E0 sót → E2 tách sạch cả người lẫn bóng (`0.49`); (3) La Liga `Villarreal2-3RealMadrid_26_3` (bóng motion-blur + thủ môn bay ngang): E0 sót cả bóng lẫn thủ môn (`10` người) → E2 bắt trúng bóng (`0.73`), thủ môn bay ngang và đủ `19` người; (4) EPL `Arsenal2-1Southampton_18` (`0-ball`): E0 báo nhầm chấm phạt đền trắng là bóng (`FP 0.42`) → E2 sạch hoàn toàn (`0 ball`).
+
+---
+
+## 8.2 Evaluation on Held-Out Test (`2,692` ảnh — 1 lần duy nhất, khóa ngưỡng Validation)
+
+Chạy duy nhất 1 lần bằng cờ bảo vệ `--split test --confirm-final-test-once --skip-gallery` trên mô hình chốt **E2 (`best_ball.pt`, Ep 28)**, **giữ nguyên ngưỡng `conf_ball* = 0.20` đã chọn trên Validation** (0% Test Set Leakage):
+
+| Mô hình (Tập Test — `2,692` ảnh, `2,108` GT balls, `38,004` GT persons) | Số tham số | Epochs | Person AP11 | Person COCO mAP | Ball AP11 | Ball COCO mAP | Ball Center R (`r=5px`) | 0-Ball FP/img (`N=584`) |
+| :--- |---:|---:|---:|---:|---:|---:|---:|---:|
+| FootAndBall train lại *(Moutselos 2023 Table I)* | 0.20M | 200 | 0.3905 | 0.1045 | 0.0165 | 0.0029 | 0.678 | — |
+| YOLOv8n fine-tune @ 640 *(Moutselos 2023 Table I)* | 3.01M | ≤100 | 0.9052 | 0.6824 | 0.3093 | 0.1207 | 0.410 | — |
+| **YOLOv8n fine-tune @ 1200 *(Moutselos 2023 Table I)*** | **3.01M** | **56** | **0.9058** | **0.7025** | **0.5361** | **0.2362** | **0.707** | — |
+| **E2 — YOLO26n @ 1280 (Ours, Test @ khóa Val `conf=0.20`)** | **2.39M** *(fused)* | **28 / 80** | **0.9054** *(AP@0.5: 0.9641)* | **0.7123** | **0.6301** *(+0.094)* | **0.2745** *(+0.038)* | **0.7467** *(+4.0 pts)* | **0.1849** *(82.5% clean)* |
+
+- **Kiểm tra độ tổng quát Validation → Test & Shift Audit:**
+  - `Ball AP@0.5`: `0.6381` (Val) → **`0.6305`** (Test, `Δ = -0.0076`); `Ball AP11`: `0.6148` → **`0.6301`** (`+0.0153`); `Ball Center r=5px Recall`: `0.7397` → **`0.7467`** (`+0.0070`); `0-Ball FP/img`: `0.2023` → **`0.1849`** (sạch hơn); `Person AP@0.5`: `0.9662` → **`0.9641`** (`-0.0021`).
+  - **Không bị lệch giải đấu:** 5 giải chính trên Test đều đạt `Ball AP@0.5` ổn định trong dải `0.615–0.672` (`EPL 0.672`, `UCL 0.640`, `La Liga 0.621`, `Serie A 0.618`, `Bundesliga 0.615`).
+- **Quyết định Gate Layer 8.2:** **PASS** — vượt cả Baseline nội bộ E0 lẫn mốc mạnh nhất `YOLOv8n @ 1200` của paper gốc với **ít hơn 20.5% tham số** và mới chạy **1/2 số epoch** (`28/80`). Bản trọng số đã rút gọn optimizer được promote sang `modeling/models/final_e2_yolo26n_1280_ep28_best_ball.pt` (kèm `modeling/models/model_metadata.json`).
+
+---
+
+# 9. Continuous Improvement Layer (Error Analysis & Hướng cải tiến)
+
+![03. Validation Slice Error Analysis E0 vs E1 vs E2](../experiments/comparison/plots/03_slice_improvement_e0_e1_e2.png)
+
+### Phân rã nguyên nhân lỗi trên Validation của E2 (`2,726` ảnh, kiểm chứng trực quan qua `error_gallery/`)
+
+| Nhóm nguyên nhân | Bằng chứng định lượng & trực quan trên Validation | Loại nguyên nhân | Hành động cải tiến ưu tiên |
+| :--- | :--- | :--- | :--- |
+| **1. Bóng chồng lấn nặng với cầu thủ (`heavy_or_inside_person`, `N=719`)** | Dù đã cải thiện gấp **18.6×** so với E0 (`3.2% → 29.2% → 59.3%` Recall), nhóm này vẫn đóng góp **`293 / 574` (`51.0%`) tổng số FN** của E2 (`AP@0.5 = 0.4819` vs `0.7668` ở bóng cô lập). | Dữ liệu + Augmentation + Độ hội tụ | (1) Chạy `--resume` E2 từ Ep 29 → 80 (hạ LR sâu + 10 ep `close_mosaic`); (2) Thử **E5** (`scale=0.25, mosaic=0.5, close_mosaic=20`) để không làm biến dạng bóng dưới chân người. |
+| **2. E2 dừng sớm ở Epoch 28/80 (cận dưới)** | `val/box_loss` vẫn giảm (`1.032 → 0.946`), `Ball AP@0.5` lập đỉnh ngay ở Ep 28 (`0.6403`), chưa vào giai đoạn LR thấp & tắt mosaic. | Hyperparameter / Compute budget | Chạy nối tiếp bằng `train.py --config configs/train_e2_yolo26n_1280.yaml --profile local --resume` (hoặc trên Colab T4/L4). |
+| **3. Báo nhầm vật thể trắng/tròn trên sân (True FP)** | Kiểm tra Error Gallery xác nhận FP thực thụ chủ yếu là **găng tay trắng của thủ môn** (`Dortmund6-0Darmstadt_17.jpg`, `conf=0.60`) và **bàn tay mờ ở replay cận cảnh** (`Elche0-2RealMadrid_12_0.jpg`, `conf=0.67`). | Domain visual confounder (ảnh đơn lẻ) | Khi mở rộng sang video (Task 2 — Tracking), áp dụng **lọc quỹ đạo theo thời gian (Kalman / ByteTrack)** để loại bỏ các FP đơn khung không có chuyển động liên tục; hoặc nâng ngưỡng `conf_ball = 0.25` (giảm `0-ball FP` xuống `0.135/img` trên Test). |
+| **4. Giới hạn metric `r=5px` trên bóng lớn & nhiễu nhãn GT** | Các ca replay bóng lớn (`Villarreal2-3RealMadrid_26_3` `117×200 px` `conf=0.73`, `Toulouse2-0ParisSG_31_0` `conf=0.92`, `Lille0-1ParisSG_17` `conf=0.87`) thực tế **đã detect đúng (`IoU > 0.70`)** nhưng trượt `r=5px` vì box GT rộng; ngoài ra có ca bóng thật bị sót nhãn GT (`ParisSG2-0Nantes_3.jpg`, `conf=0.60`) hoặc GT lệch (`Southampton1-2Chelsea_11_0.jpg`). | Metric & Label noise | Báo cáo song song `AP@0.5` + `Center r=5px` + `r=10px` (`78.37%` Recall trên Test); không overfit cố ép mất FP trên nhãn nhiễu. |
+
+### Lộ trình tiếp theo (sau cột mốc báo cáo Task 1)
+
+1. **Ngắn hạn (Task 1 — tiếp tục tối ưu `ball`):** `--resume` E2 tới 80 epoch → chạy pilot **E5 (Ball-friendly Augmentation)** và **E3 (`yolo26n-p2` stride 4)** nếu `heavy_or_inside_person` hoặc `tiny` còn dư địa.
+2. **Triển khai & Tối ưu suy luận (Layer 10 — `DEPLOY_MODEL.md`):** Export ONNX / TensorRT FP16 từ `modeling/models/final_e2_yolo26n_1280_ep28_best_ball.pt` (hiện PyTorch FP16 `1280` đã đạt `~17.9 ms` infer trên RTX 4060).
+3. **Mở rộng hệ thống (Task 2–5):** Gắn Multi-Object Tracking (ByteTrack + Kalman cho bóng) → Team Assignment (Jersey color/embedding) → Pitch Keypoint Mapping (Homography) → Thống kê chiến thuật (tốc độ, cự ly, kiểm soát bóng).
+
+Tổng hợp chi tiết từng thí nghiệm tại [`docs/pipelines/experiment.md`](pipelines/experiment.md) và báo cáo đánh giá chi tiết tại [`docs/pipelines/evaluation.md`](pipelines/evaluation.md).

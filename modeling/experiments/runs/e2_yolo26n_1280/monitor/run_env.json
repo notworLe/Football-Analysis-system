@@ -1,0 +1,73 @@
+{
+  "run_name": "e2_yolo26n_1280",
+  "experiment_id": "E2",
+  "mode": "train_stopped_early_resumable",
+  "completed_epochs": 28,
+  "target_epochs": 80,
+  "resumable_from_last_pt": true,
+  "system": {
+    "os": "Windows 11",
+    "python": "3.13.14",
+    "torch": "2.15.0+cu132",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "ram_total_gb": 15.19,
+    "ram_available_gb": 8.1,
+    "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "gpu_vram_total_gb": 8.0,
+    "ultralytics": "8.4.215"
+  },
+  "effective_train_kwargs": {
+    "imgsz": 1280,
+    "epochs": 80,
+    "seed": 42,
+    "deterministic": true,
+    "optimizer": "MuSGD",
+    "lr0": 0.01,
+    "lrf": 0.01,
+    "momentum": 0.9,
+    "weight_decay": 0.0005,
+    "warmup_epochs": 3.0,
+    "cos_lr": false,
+    "patience": 20,
+    "save_period": 5,
+    "val": true,
+    "plots": true,
+    "close_mosaic": 10,
+    "mosaic": 1.0,
+    "scale": 0.5,
+    "fliplr": 0.5,
+    "mixup": 0.0,
+    "copy_paste": 0.0,
+    "erasing": 0.0,
+    "agnostic_nms": false,
+    "device": 0,
+    "amp": true,
+    "workers": 4,
+    "cache": false,
+    "nbs": 64,
+    "batch": 8
+  },
+  "transfer_stats": null,
+  "timing": {
+    "total_elapsed_sec": 15735.5,
+    "avg_epoch_sec": 561.99,
+    "steady_epoch_sec": 560.23,
+    "completed_hours": 4.37,
+    "estimated_full_80ep_hours": 12.45
+  },
+  "vram": {
+    "peak_allocated_gb": 5.206,
+    "peak_reserved_gb": 6.025,
+    "total_vram_gb": 8.0,
+    "safety_margin_gb": 1.975,
+    "within_safe_ceiling": true
+  },
+  "checkpoints": {
+    "best_default": true,
+    "best_ball": true,
+    "last": true,
+    "best_ball_epoch": 28,
+    "best_ball_score": 0.53566
+  }
+}

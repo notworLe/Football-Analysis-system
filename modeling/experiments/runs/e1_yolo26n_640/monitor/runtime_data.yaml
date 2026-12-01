@@ -1,0 +1,8 @@
+path: D:/notworLe/Desktop/gitvanhub/Football-Analysis-system/modeling/data/processed/SoccerNet_v3_H250
+train: train/images
+val: valid/images
+test: test/images
+nc: 2
+names:
+  0: ball
+  1: person
