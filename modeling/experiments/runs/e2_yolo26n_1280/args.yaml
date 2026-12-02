@@ -1,6 +1,6 @@
 task: detect
 mode: train
-model: D:\notworLe\Desktop\gitvanhub\Football-Analysis-system\modeling\models\pretrained\yolo26n.pt
+model: D:\notworLe\Desktop\gitvanhub\Football-Analysis-system\modeling\experiments\runs\e2_yolo26n_1280\weights\last.pt
 data: D:\notworLe\Desktop\gitvanhub\Football-Analysis-system\modeling\experiments\runs\e2_yolo26n_1280\monitor\runtime_data.yaml
 epochs: 80
 time: null
@@ -25,7 +25,7 @@ single_cls: false
 rect: false
 cos_lr: false
 close_mosaic: 10
-resume: false
+resume: D:\notworLe\Desktop\gitvanhub\Football-Analysis-system\modeling\experiments\runs\e2_yolo26n_1280\weights\last.pt
 amp: true
 fraction: 1.0
 profile: false
