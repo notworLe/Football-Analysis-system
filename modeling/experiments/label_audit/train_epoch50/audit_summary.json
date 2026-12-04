@@ -1,0 +1,27 @@
+{
+  "checkpoint": "epoch50.pt",
+  "imgsz": 1280,
+  "conf_threshold": 0.6,
+  "scanned_images": 14358,
+  "read_only_verified": true,
+  "raw_labels_modified": false,
+  "ball_contradictions_total": 76,
+  "ball_unique_images": 76,
+  "ball_by_category": {
+    "box_shift_low_iou": 45,
+    "missing_gt_on_0ball": 26,
+    "extra_or_far_fp": 5
+  },
+  "ball_by_frame_type": {
+    "": 76
+  },
+  "ball_by_resolution": {
+    "1280x720": 57,
+    "1920x1080": 18,
+    "1366x768": 1
+  },
+  "ball_zero_response_gt_total": 1016,
+  "person_contradictions_conf06_total": 586,
+  "person_unique_images": 531,
+  "exported_gallery_count": 76
+}

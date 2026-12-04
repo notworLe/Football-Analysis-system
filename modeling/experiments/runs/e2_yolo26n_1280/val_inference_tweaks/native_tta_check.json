@@ -1,0 +1,8 @@
+{
+  "checkpoint": "epoch50.pt",
+  "model_end2end": false,
+  "native_augment_identical_to_single_scale": false,
+  "n_boxes_base": 14,
+  "n_boxes_augment_true": 16,
+  "note": "Ultralytics native augment=True produced distinct outputs."
+}

@@ -1,22 +1,63 @@
 {
   "run_name": "e2_yolo26n_1280",
   "experiment_id": "E2",
-  "mode": "train_stopped_early_resumable",
-  "completed_epochs": 28,
+  "mode": "train_completed_multistage",
+  "completed_epochs": 80,
   "target_epochs": 80,
-  "resumable_from_last_pt": true,
-  "system": {
-    "os": "Windows 11",
-    "python": "3.13.14",
-    "torch": "2.15.0+cu132",
-    "cuda_available": true,
-    "cuda_version": "13.2",
-    "ram_total_gb": 15.19,
-    "ram_available_gb": 8.1,
-    "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
-    "gpu_vram_total_gb": 8.0,
-    "ultralytics": "8.4.215"
-  },
+  "merged_from": [
+    "local_rtx4060_ep01_47",
+    "colab_a100_ep48_80 (e2_yolo26n_1280-20261202T025612Z-1-001)"
+  ],
+  "stages": [
+    {
+      "stage": 1,
+      "epochs": "1-47",
+      "num_epochs": 47,
+      "system": {
+        "os": "Windows 11",
+        "python": "3.13.14",
+        "torch": "2.15.0+cu132",
+        "cuda_available": true,
+        "cuda_version": "13.2",
+        "ram_total_gb": 15.19,
+        "ram_available_gb": 8.1,
+        "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+        "gpu_vram_total_gb": 8.0,
+        "ultralytics": "8.4.215"
+      },
+      "batch": 8,
+      "nbs": 64,
+      "workers": 4,
+      "elapsed_sec": 26512.78,
+      "avg_epoch_sec": 564.1,
+      "peak_vram_alloc_gb": 5.206,
+      "peak_vram_reserved_gb": 6.025
+    },
+    {
+      "stage": 2,
+      "epochs": "48-80",
+      "num_epochs": 33,
+      "system": {
+        "os": "Linux 6.6.159+",
+        "python": "3.13.16",
+        "torch": "2.14.1+cu130",
+        "cuda_available": true,
+        "cuda_version": "13.0",
+        "ram_total_gb": 83.47,
+        "ram_available_gb": 80.52,
+        "gpu_name": "NVIDIA A100-SXM4-40GB",
+        "gpu_vram_total_gb": 39.49,
+        "ultralytics": "8.4.225"
+      },
+      "batch": 32,
+      "nbs": 64,
+      "workers": 8,
+      "elapsed_sec": 4418.39,
+      "avg_epoch_sec": 133.89,
+      "peak_vram_alloc_gb": 20.515,
+      "peak_vram_reserved_gb": 22.061
+    }
+  ],
   "effective_train_kwargs": {
     "imgsz": 1280,
     "epochs": 80,
@@ -43,31 +84,34 @@
     "agnostic_nms": false,
     "device": 0,
     "amp": true,
-    "workers": 4,
+    "workers": 8,
     "cache": false,
     "nbs": 64,
-    "batch": 8
+    "batch": 32,
+    "batch_stage1_rtx4060": 8,
+    "batch_stage2_a100": 32,
+    "workers_stage1_rtx4060": 4,
+    "workers_stage2_a100": 8
   },
   "transfer_stats": null,
   "timing": {
-    "total_elapsed_sec": 15735.5,
-    "avg_epoch_sec": 561.99,
-    "steady_epoch_sec": 560.23,
-    "completed_hours": 4.37,
-    "estimated_full_80ep_hours": 12.45
-  },
-  "vram": {
-    "peak_allocated_gb": 5.206,
-    "peak_reserved_gb": 6.025,
-    "total_vram_gb": 8.0,
-    "safety_margin_gb": 1.975,
-    "within_safe_ceiling": true
+    "total_elapsed_sec": 30931.17,
+    "total_hours": 8.59,
+    "stage1_rtx4060_hours": 7.36,
+    "stage2_a100_hours": 1.23,
+    "stage1_avg_epoch_sec": 564.1,
+    "stage2_avg_epoch_sec": 133.89
   },
   "checkpoints": {
     "best_default": true,
+    "best_default_epoch": 61,
+    "best_default_fitness": 0.53445,
     "best_ball": true,
+    "best_ball_epoch": 62,
+    "best_ball_score": 0.54677,
     "last": true,
-    "best_ball_epoch": 28,
-    "best_ball_score": 0.53566
+    "val_eval_winner": "epoch50.pt",
+    "val_eval_winner_ball_rank_score": 0.63,
+    "test_eval_status": "legacy_ep28_best_ball_pending_rerun_on_epoch50"
   }
 }

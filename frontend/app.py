@@ -1,4 +1,4 @@
-"""Streamlit Demo Interface — Football Object Detection (Image & Video).
+"""Streamlit Demo Interface — Football Object Detection & Task 2 Tracking (Image & Video).
 
 Run from workspace root:
     streamlit run frontend/app.py
@@ -36,13 +36,12 @@ from inference import (
 METADATA_PATH = REPO_ROOT / "modeling" / "models" / "model_metadata.json"
 
 st.set_page_config(
-    page_title="Football AI — Demo Phát hiện Cầu thủ & Bóng (YOLO26n)",
+    page_title="Football AI — Detection & Tracking (YOLO26n + ByteTrack/Kalman)",
     page_icon="⚽",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Subtle, clean broadcast-inspired styling
 st.markdown(
     """
     <style>
@@ -55,7 +54,7 @@ st.markdown(
         border: 1px solid rgba(52, 211, 153, 0.35);
       }
       .hero-banner h1 {
-        font-size: 1.6rem;
+        font-size: 1.55rem;
         font-weight: 800;
         margin: 0 0 0.3rem 0;
         color: #FFFFFF;
@@ -110,16 +109,20 @@ def bgr_to_jpeg_bytes(frame_bgr: np.ndarray, quality: int = 92) -> bytes:
 def main() -> None:
     device_arg, device_label = get_device_info()
     meta = load_metadata()
+    test_m = meta.get("held_out_test_metrics_2692_imgs_frozen_val_conf_0_20", {})
+    ap50_str = f"{test_m.get('ball_ap50', 0.6660):.4f}"
+    ap11_str = f"{test_m.get('ball_ap11', 0.6576):.4f}"
+    rec5_str = f"{test_m.get('ball_center_r5_recall', 0.7827) * 100:.2f}%"
 
     # Header
     st.markdown(
         f"""
         <div class="hero-banner">
-          <h1>⚽ Football AI — Demo Phát hiện Cầu thủ &amp; Quả bóng (YOLO26n)</h1>
-          <p>Đồ án Học sâu · Nhóm 8 · Suy luận trực tiếp trên <strong>Ảnh</strong> và <strong>Video</strong> trận đấu bóng đá</p>
+          <h1>⚽ Football AI — Phát hiện &amp; Theo dõi Cầu thủ · Quả bóng (YOLO26n + ByteTrack/Kalman)</h1>
+          <p>Đồ án Học sâu · Nhóm 8 · Suy luận <strong>Ảnh (hỗ trợ 3-View WBF TTA)</strong> và <strong>Video Tracking (ByteTrack + Ball Kalman &amp; nội suy 1–5 frame)</strong></p>
           <div class="hero-pills">
-            <span class="hero-pill">Model: E2 YOLO26n @ 1280 (5.31 MB)</span>
-            <span class="hero-pill hero-pill-blue">Test Ball AP11: 0.6301 · Recall r=5px: 74.67%</span>
+            <span class="hero-pill">Model: E2 YOLO26n Ep 50 ({DEFAULT_E2_WEIGHTS.name})</span>
+            <span class="hero-pill hero-pill-blue">Test Ball AP@0.5: {ap50_str} · AP11: {ap11_str} · Recall r=5px: {rec5_str}</span>
             <span class="hero-pill hero-pill-blue">Thiết bị: {device_label}</span>
           </div>
         </div>
@@ -133,7 +136,7 @@ def main() -> None:
 
         model_choices: dict[str, tuple[Path, bool, int]] = {}
         if DEFAULT_E2_WEIGHTS.exists():
-            model_choices["E2 Final — YOLO26n @ 1280 (Khuyên dùng)"] = (DEFAULT_E2_WEIGHTS, False, 1280)
+            model_choices["E2 Final (Ep 50) — YOLO26n @ 1280 (Khuyên dùng)"] = (DEFAULT_E2_WEIGHTS, False, 1280)
         if DEFAULT_E0_WEIGHTS.exists():
             model_choices["E0 Baseline — YOLO26n COCO (Zero-Shot)"] = (DEFAULT_E0_WEIGHTS, True, 640)
 
@@ -144,12 +147,12 @@ def main() -> None:
         selected_model_name = st.selectbox("Mô hình chính", list(model_choices.keys()), index=0)
         weights_path, is_coco_zero_shot, default_imgsz = model_choices[selected_model_name]
 
-        imgsz_options = [1280, 960, 640]
+        imgsz_options = [1536, 1408, 1280, 960, 640]
         imgsz = st.select_slider(
             "Độ phân giải đầu vào (imgsz)",
             options=imgsz_options,
             value=default_imgsz,
-            help="E2 được huấn luyện tối ưu ở 1280px để giữ rõ quả bóng nhỏ. Có thể giảm xuống 960/640 nếu chạy CPU.",
+            help="1280: cân bằng (~28 FPS). 1408/1536: tăng +1.4%–1.9% Ball AP không cần train lại (~24–30 FPS).",
         )
 
         st.divider()
@@ -158,9 +161,9 @@ def main() -> None:
             "Ngưỡng quả bóng (conf_ball)",
             min_value=0.05,
             max_value=0.80,
-            value=0.20,
+            value=0.25,
             step=0.05,
-            help="0.20: tối ưu F1 trên Validation (khuyến nghị). 0.25: giảm báo nhầm trên khung hình không bóng.",
+            help="0.25: tối ưu cho single-scale (Ep 50). 0.20: tối ưu khi bật 3-View WBF TTA.",
         )
         conf_person = st.slider(
             "Ngưỡng cầu thủ (conf_person)",
@@ -179,31 +182,31 @@ def main() -> None:
         st.subheader("🎨 Tùy chọn Hiển thị")
         show_ball_zoom = st.checkbox("Phóng to 4× vùng bóng (Zoom Inset)", value=True)
         show_ball_trail = st.checkbox("Vẽ đuôi quỹ đạo bóng (Video)", value=True)
+        show_person_ids = st.checkbox("Hiện mã ID cầu thủ (ByteTrack)", value=True)
         show_person_labels = st.checkbox("Hiện điểm tin cậy trên cầu thủ", value=False)
 
         if meta:
-            with st.expander("📋 Thông số mô hình chốt E2", expanded=False):
-                test_m = meta.get("held_out_test_metrics_2692_imgs_frozen_val_conf_0_20", {})
+            with st.expander("📋 Thông số mô hình chốt E2 (Ep 50)", expanded=False):
                 st.caption(
                     f"- **Trọng số:** `{meta.get('model_file', 'N/A')}`\n"
                     f"- **Tham số:** `2.39M` fused (nhẹ hơn 20.5% vs YOLOv8n)\n"
-                    f"- **Held-Out Test (`2,692` ảnh):**\n"
-                    f"  - Ball AP11: `{test_m.get('ball_ap11', 0.6301):.4f}`\n"
-                    f"  - Ball Recall (r=5px): `{test_m.get('ball_center_r5_recall', 0.7467)*100:.2f}%`\n"
-                    f"  - Person COCO mAP: `{test_m.get('person_ap50_95', 0.7123):.4f}`\n"
+                    f"- **Held-Out Test (`2,692` ảnh · `tta_ms_hflip_1280_1536` @ `conf=0.20`):**\n"
+                    f"  - Ball AP@0.5: `{test_m.get('ball_ap50', 0.6660):.4f}` · AP11: `{test_m.get('ball_ap11', 0.6576):.4f}`\n"
+                    f"  - Ball Recall (r=5px): `{test_m.get('ball_center_r5_recall', 0.7827)*100:.2f}%` · F1: `{test_m.get('ball_center_r5_f1', 0.8150)*100:.2f}%`\n"
+                    f"  - Person AP@0.5: `{test_m.get('person_ap50', 0.9728):.4f}` · COCO mAP: `{test_m.get('person_ap50_95', 0.7254):.4f}`\n"
                     f"- **Hậu xử lý:** `agnostic_nms = False` (bảo vệ bóng dính chân)"
                 )
 
     model = get_cached_model(str(weights_path))
 
-    tab_img, tab_vid = st.tabs(["🖼️ Suy luận Ảnh (Image)", "🎬 Suy luận Video (Video)"])
+    tab_img, tab_vid = st.tabs(["🖼️ Suy luận Ảnh (Image)", "🎬 Tracking Video (ByteTrack + Kalman)"])
 
     # =========================================================================
     # TAB 1: IMAGE INFERENCE
     # =========================================================================
     with tab_img:
         presets = get_available_demo_samples()
-        src_col1, src_col2 = st.columns([2, 1])
+        src_col1, src_col2, src_col3 = st.columns([2, 1, 1])
         with src_col1:
             source_mode = st.radio(
                 "Nguồn ảnh đầu vào",
@@ -212,12 +215,19 @@ def main() -> None:
                 index=1 if presets else 0,
             )
         with src_col2:
+            use_tta_3view = st.checkbox(
+                "Bật 3-View WBF TTA (Độ chính xác cao nhất)",
+                value=False,
+                disabled=is_coco_zero_shot,
+                help="Ghép 1280 gốc + 1280 lật ngang + 1536 gốc bằng class-wise WBF (+3.0% Ball AP@0.5 trên Val). Nên dùng conf_ball=0.20.",
+            )
+        with src_col3:
             can_compare = DEFAULT_E0_WEIGHTS.exists() and DEFAULT_E2_WEIGHTS.exists()
             compare_e0_e2 = st.checkbox(
-                "So sánh trực tiếp E0 (Gốc) vs E2 (Chốt)",
+                "So sánh E0 (Gốc) vs E2 (Chốt)",
                 value=False,
                 disabled=not can_compare,
-                help="Chạy song song cả mô hình COCO chưa fine-tune (E0) và mô hình chốt (E2) trên cùng bức ảnh.",
+                help="Chạy song song mô hình COCO chưa fine-tune (E0) và mô hình chốt (E2 Ep 50) trên cùng ảnh.",
             )
 
         frame_bgr: np.ndarray | None = None
@@ -245,10 +255,11 @@ def main() -> None:
         if frame_bgr is None:
             st.info("👆 Hãy tải lên một bức ảnh trận đấu bóng đá (hoặc chọn ảnh mẫu có sẵn) để chạy phát hiện.")
         else:
+            eff_conf_ball = 0.20 if (use_tta_3view and conf_ball == 0.25) else conf_ball
             if compare_e0_e2 and can_compare:
                 m_e0 = get_cached_model(str(DEFAULT_E0_WEIGHTS))
                 m_e2 = get_cached_model(str(DEFAULT_E2_WEIGHTS))
-                with st.spinner("Đang chạy so sánh song song E0 (640) vs E2 (1280)..."):
+                with st.spinner("Đang chạy so sánh song song E0 (640) vs E2 Ep 50..."):
                     res_e0 = predict_frame(
                         m_e0,
                         frame_bgr,
@@ -263,13 +274,15 @@ def main() -> None:
                         m_e2,
                         frame_bgr,
                         imgsz=imgsz,
-                        conf_ball=conf_ball,
+                        conf_ball=eff_conf_ball,
                         conf_person=conf_person,
                         is_coco_zero_shot=False,
                         top1_ball_only=top1_ball_only,
+                        use_tta_3view=use_tta_3view,
                         device=device_arg,
                     )
 
+                mode_tag = "3-View TTA" if use_tta_3view else f"@{imgsz}"
                 vis_e0 = draw_detections(
                     frame_bgr,
                     res_e0,
@@ -282,7 +295,7 @@ def main() -> None:
                     res_e2,
                     show_person_labels=show_person_labels,
                     show_ball_zoom=show_ball_zoom,
-                    banner_text=f"E2 Final YOLO26n @ {imgsz} | Ball: {len(res_e2.balls)} | Person: {len(res_e2.persons)} | {res_e2.infer_ms:.1f} ms",
+                    banner_text=f"E2 Ep 50 ({mode_tag}) | Ball: {len(res_e2.balls)} | Person: {len(res_e2.persons)} | {res_e2.infer_ms:.1f} ms",
                 )
 
                 c1, c2 = st.columns(2)
@@ -294,7 +307,7 @@ def main() -> None:
                         f"Cầu thủ: **{len(res_e0.persons)}** · Tốc độ: `{res_e0.infer_ms:.1f} ms`"
                     )
                 with c2:
-                    st.subheader("Sau Fine-tune — E2 (Mô hình chốt)")
+                    st.subheader(f"Sau Fine-tune — E2 Ep 50 ({mode_tag})")
                     st.image(cv2.cvtColor(vis_e2, cv2.COLOR_BGR2RGB), width="stretch")
                     st.caption(
                         f"Bóng: **{len(res_e2.balls)}** (max conf `{res_e2.top_ball_conf:.2f}`) · "
@@ -313,19 +326,21 @@ def main() -> None:
                         model,
                         frame_bgr,
                         imgsz=imgsz,
-                        conf_ball=conf_ball,
+                        conf_ball=eff_conf_ball,
                         conf_person=conf_person,
                         is_coco_zero_shot=is_coco_zero_shot,
                         top1_ball_only=top1_ball_only,
+                        use_tta_3view=use_tta_3view,
                         device=device_arg,
                     )
+                mode_tag = "3-View TTA" if use_tta_3view else f"@{imgsz}"
                 vis = draw_detections(
                     frame_bgr,
                     res,
                     show_person_labels=show_person_labels,
                     show_ball_zoom=show_ball_zoom,
                     banner_text=(
-                        f"YOLO26n @ {imgsz} | Ball: {len(res.balls)} "
+                        f"YOLO26n ({mode_tag}) | Ball: {len(res.balls)} "
                         f"({res.top_ball_conf:.2f}) | Person: {len(res.persons)} | "
                         f"{res.infer_ms:.1f} ms"
                     ),
@@ -370,17 +385,34 @@ def main() -> None:
                             st.write("Không phát hiện đối tượng nào vượt ngưỡng đã chọn.")
 
     # =========================================================================
-    # TAB 2: VIDEO INFERENCE
+    # TAB 2: VIDEO INFERENCE + TASK 2 TRACKING
     # =========================================================================
     with tab_vid:
         st.caption(
-            "Tải lên clip bóng đá (.mp4, .mov, .avi, .mkv). Hệ thống tự động phát hiện từng khung hình, "
-            "vẽ đuôi quỹ đạo bóng, ô phóng to 4× và xuất video chuẩn H.264 phát trực tiếp trên trình duyệt."
+            "Tải lên clip bóng đá (.mp4, .mov, .avi, .mkv). Khi bật **Task 2 Tracking**, hệ thống kết hợp "
+            "**ByteTrack** (giữ ID cầu thủ ổn định) và **Ball Kalman Filter + nội suy 1–5 frame** "
+            "(bù bóng bị che khuất sau cầu thủ và tự lọc báo nhầm đơn khung như găng tay thủ môn)."
         )
         uploaded_vid = st.file_uploader(
             "Chọn file video bóng đá",
             type=["mp4", "mov", "avi", "mkv"],
         )
+
+        tcol1, tcol2 = st.columns([2, 1])
+        with tcol1:
+            enable_tracking = st.checkbox(
+                "🛰️ Bật Task 2 Tracking (ByteTrack + Ball Kalman & nội suy mất bóng 1–5 frame)",
+                value=True,
+                help="Khung bóng phát hiện trực tiếp màu đỏ-cam; khung bóng nội suy khi bị che màu xanh cyan.",
+            )
+        with tcol2:
+            max_interp_gap = st.slider(
+                "Nội suy tối đa (frame bị che)",
+                min_value=1,
+                max_value=5,
+                value=5,
+                disabled=not enable_tracking,
+            )
 
         vcol1, vcol2 = st.columns(2)
         with vcol1:
@@ -398,22 +430,22 @@ def main() -> None:
                 options=[1, 2, 3],
                 index=0,
                 format_func=lambda x: {
-                    1: "1 — Xử lý mọi khung hình (mượt nhất)",
+                    1: "1 — Xử lý mọi khung hình (khuyên dùng cho Tracking)",
                     2: "2 — Xử lý 1/2 số khung hình (nhanh 2×)",
                     3: "3 — Xử lý 1/3 số khung hình (nhanh 3×)",
                 }[x],
             )
 
         if uploaded_vid is None:
-            st.info("👆 Hãy tải lên một đoạn video bóng đá ngắn (ví dụ 5–30 giây) để trải nghiệm phát hiện cầu thủ và bóng.")
+            st.info("👆 Hãy tải lên một đoạn video bóng đá ngắn (ví dụ 5–30 giây) để trải nghiệm Detection + Tracking.")
         else:
-            run_btn = st.button("🚀 Chạy phát hiện trên Video", type="primary")
+            run_btn = st.button("🚀 Chạy phát hiện & Tracking trên Video", type="primary")
             if run_btn:
                 vid_stem = Path(uploaded_vid.name).stem
                 suffix = Path(uploaded_vid.name).suffix or ".mp4"
                 tmp_dir = Path(tempfile.mkdtemp(prefix="football_demo_"))
                 in_path = tmp_dir / f"input{suffix}"
-                out_path = tmp_dir / f"{vid_stem}_detected.mp4"
+                out_path = tmp_dir / f"{vid_stem}_{'tracked' if enable_tracking else 'detected'}.mp4"
                 in_path.write_bytes(uploaded_vid.getvalue())
 
                 prog_bar = st.progress(0.0, text="Đang khởi tạo bộ đọc video...")
@@ -424,7 +456,7 @@ def main() -> None:
                     frac = min(1.0, done / float(max(1, total)))
                     prog_bar.progress(frac, text=f"Đang xử lý khung {done} / {total} ({frac * 100:.0f}%)")
                     status_txt.caption(
-                        f"⚡ Tốc độ trung bình: **{stats['avg_fps']:.1f} FPS** · "
+                        f"⚡ Tốc độ suy luận TB: **{stats['avg_fps']:.1f} FPS** · "
                         f"Số frame bắt thấy bóng: **{stats['ball_frames']}/{done}** · "
                         f"TB cầu thủ/frame: **{stats['avg_persons']:.1f}**"
                     )
@@ -440,6 +472,9 @@ def main() -> None:
                     conf_person=conf_person,
                     is_coco_zero_shot=is_coco_zero_shot,
                     top1_ball_only=top1_ball_only,
+                    enable_tracking=enable_tracking,
+                    max_interp_gap=int(max_interp_gap),
+                    show_person_ids=show_person_ids,
                     show_person_labels=show_person_labels,
                     show_ball_zoom=show_ball_zoom,
                     show_ball_trail=show_ball_trail,
@@ -464,28 +499,40 @@ def main() -> None:
                 res_obj = st.session_state["last_video_result"]
                 summary = res_obj["summary"]
 
-                k1, k2, k3, k4 = st.columns(4)
-                k1.metric("🎞️ Frame đã xử lý", summary["processed_frames"], f"{summary['resolution']}")
-                k2.metric(
-                    "⚽ Tỷ lệ thấy bóng",
-                    f"{summary['ball_presence_pct']:.1f}%",
-                    f"{summary['ball_detected_frames']}/{summary['processed_frames']} frame",
-                )
-                k3.metric("🏃 TB Cầu thủ / frame", f"{summary['avg_persons']:.1f}")
-                k4.metric("⚡ Tốc độ trung bình", f"{summary['avg_fps']:.1f} FPS", f"{summary['avg_infer_ms']:.1f} ms infer")
+                if summary.get("tracking_enabled"):
+                    k1, k2, k3, k4, k5 = st.columns(5)
+                    k1.metric("🎞️ Frame xử lý", summary["processed_frames"], f"{summary['resolution']}")
+                    k2.metric(
+                        "⚽ Tỷ lệ thấy bóng (Tracked)",
+                        f"{summary['ball_presence_pct']:.1f}%",
+                        f"+{summary.get('interpolated_ball_frames', 0)} frame nội suy (raw {summary.get('raw_ball_presence_pct', 0):.1f}%)",
+                    )
+                    k3.metric("🛡️ FP đơn khung đã lọc", summary.get("rejected_fp_balls", 0))
+                    k4.metric("🏃 ID cầu thủ (ByteTrack)", summary.get("unique_person_ids", 0), f"TB {summary['avg_persons']:.1f}/frame")
+                    k5.metric("⚡ Tốc độ suy luận", f"{summary['avg_fps']:.1f} FPS", f"{summary['avg_infer_ms']:.1f} ms")
+                else:
+                    k1, k2, k3, k4 = st.columns(4)
+                    k1.metric("🎞️ Frame đã xử lý", summary["processed_frames"], f"{summary['resolution']}")
+                    k2.metric(
+                        "⚽ Tỷ lệ thấy bóng",
+                        f"{summary['ball_presence_pct']:.1f}%",
+                        f"{summary['ball_detected_frames']}/{summary['processed_frames']} frame",
+                    )
+                    k3.metric("🏃 TB Cầu thủ / frame", f"{summary['avg_persons']:.1f}")
+                    k4.metric("⚡ Tốc độ trung bình", f"{summary['avg_fps']:.1f} FPS", f"{summary['avg_infer_ms']:.1f} ms infer")
 
                 st.video(res_obj["bytes"])
 
                 records = summary["records"]
                 if records:
                     df_vid = pd.DataFrame(records)
-                    with st.expander("📈 Biểu đồ phát hiện theo dòng thời gian video", expanded=True):
+                    with st.expander("📈 Biểu đồ phát hiện & tracking theo dòng thời gian video", expanded=True):
                         c_left, c_right = st.columns(2)
                         with c_left:
                             st.caption("Độ tự tin quả bóng theo thời gian (giây)")
                             st.line_chart(df_vid.set_index("time_sec")["ball_conf"], height=210)
                         with c_right:
-                            st.caption("Số cầu thủ phát hiện được theo thời gian (giây)")
+                            st.caption("Số cầu thủ theo dõi được theo thời gian (giây)")
                             st.line_chart(df_vid.set_index("time_sec")["person_count"], height=210)
 
                     dl1, dl2 = st.columns(2)

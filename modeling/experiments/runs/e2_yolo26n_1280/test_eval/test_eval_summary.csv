@@ -1,0 +1,2 @@
+config,mode,imgsz,ball_rank_score,ball_ap50,ball_ap11,ball_ap50_95,ball_r5_recall,ball_r5_precision,ball_r5_f1,best_conf_ball,fp_per_0ball_img,pct_0ball_clean,p1080_ball_ap50,p1080_ball_ap50_95,p1080_r5_recall,p1080_r5_f1,p720_r5_recall,p720_r5_f1,person_ap50,person_ap50_95,overall_mAP50,overall_mAP50_95,mean_infer_ms,mean_total_ms,p95_total_ms
+tta_ms_hflip_1280_1536,tta,1280,0.64931,0.66601,0.65759,0.30914,0.78273,0.85008,0.81502,0.2,0.1884,82.02,0.63874,0.29419,0.7706,0.79477,0.78999,0.82731,0.97281,0.72541,0.81941,0.51728,57.18,100.36,125.79

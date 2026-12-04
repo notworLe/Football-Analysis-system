@@ -231,6 +231,8 @@ modeling/data/interim/
 modeling/data/processed/
 modeling/experiments/runs/*/weights/
 modeling/experiments/runs/*/val_eval/error_gallery/
+modeling/experiments/runs/*/test_eval/error_gallery/
+modeling/experiments/label_audit/*/gallery/
 modeling/experiments/runs/*/train_batch*.jpg
 modeling/experiments/runs/*/val_batch*.jpg
 modeling/experiments/runs/smoke_*/
@@ -240,6 +242,16 @@ modeling/experiments/eda/box_stats.csv
 modeling/experiments/eda/samples/
 modeling/models/
 modeling/.ultralytics/
+
+# Heavy generated report & slide binaries/bundles (keep markdown sources & generator scripts)
+modeling/docs/FINAL_WORD*.pdf
+modeling/docs/FINAL_WORD*.docx
+modeling/docs/FINAL_WORD*.html
+modeling/docs/figures_en/
+modeling/docs/figures_en.zip
+modeling/docs/slide/*/SLIDES.pdf
+modeling/docs/slide/*/SLIDES.html
+modeling/docs/slide/v4/figures/
 *.cache
 *.pt
 *.pth
